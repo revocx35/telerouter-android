@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- emulator tests without a paired phone; only the adb shell holds DUMP -->
+        <receiver
+            android:name=".DebugSetup"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="io.github.revocx35.telerouter.wear.DEBUG_SETUP" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

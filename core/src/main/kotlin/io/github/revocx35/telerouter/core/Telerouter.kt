@@ -129,14 +129,24 @@ class Api(val base: String, private val client: OkHttpClient, private val renewC
     }
 
     /** Add this phone as a speaker device (its own speaker too), with the admin session the WebView signed in with. */
-    fun registerDevice(name: String, csrf: String): ServerConfig {
+    fun registerDevice(name: String, csrf: String, platform: String = Protocol.PLATFORM_PHONE): ServerConfig {
         val start = call(Request.Builder().url("$base/api/clients/enroll").header("X-CSRF-Token", csrf)
             .post(buildJsonObject { put("name", name) }.toString().toRequestBody(jsonType)).build())
         val code = str(start, "code") ?: throw TelerouterError("telerouter sent no code")
         val done = call(Request.Builder().url("$base/api/client/enroll")
-            .post(buildJsonObject { put("code", code); put("platform", "android") }.toString().toRequestBody(jsonType)).build())
+            .post(buildJsonObject { put("code", code); put("platform", platform) }.toString().toRequestBody(jsonType)).build())
         val token = str(done, "token") ?: throw TelerouterError("telerouter sent no token")
         return ServerConfig(base, token, str(done, "client_id") ?: "", str(done, "name") ?: name)
+    }
+
+    /** Remove another device of this account (the watch the phone set up before). Best effort. */
+    fun removeDevice(clientId: String) {
+        if (clientId.isEmpty()) return
+        val s = try { session() } catch (e: IOException) { return }
+        if (!s.loggedIn) return
+        try {
+            call(Request.Builder().url("$base/api/clients/$clientId").header("X-CSRF-Token", s.csrf).delete().build())
+        } catch (_: IOException) {}
     }
 
     /** Remove this phone's device (its token stops working) and log the session out. Best effort. */
@@ -181,6 +191,12 @@ class Connection(
     private val renewSignIn: () -> Boolean = { false },
     private val speech: Boolean = true,
     private val deviceStt: Boolean = false,
+    /** What telerouter is told this device is ([Protocol.PLATFORM_PHONE] / [Protocol.PLATFORM_WATCH]). */
+    private val platform: String = Protocol.PLATFORM_PHONE,
+    /** How errors name this device ("phone", "watch"). */
+    private val device: String = "phone",
+    /** What the person does when the proxy wants a new sign-in that [renewSignIn] couldn't get. */
+    private val signInHint: String = SIGN_IN,
 ) {
     interface Listener {
         fun onOpen() {}
@@ -201,11 +217,11 @@ class Connection(
         try {
             open()
         } catch (e: SignInNeeded) {
-            if (!renewSignIn()) throw TelerouterError(SIGN_IN, signIn = true)
+            if (!renewSignIn()) throw TelerouterError(signInHint, signIn = true)
             try {
                 open()
             } catch (e: SignInNeeded) {
-                throw TelerouterError(SIGN_IN, signIn = true)
+                throw TelerouterError(signInHint, signIn = true)
             }
         }
     }
@@ -217,7 +233,7 @@ class Connection(
         val socket = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 ws = webSocket
-                webSocket.send(Protocol.hello(version, aec = false, speech = speech, deviceStt = deviceStt))
+                webSocket.send(Protocol.hello(version, aec = false, speech = speech, deviceStt = deviceStt, platform = platform))
                 // the socket only exists while the assistant is in use: tell telerouter, so an agent that is still
                 // working knows whether the person is still there (and calls them when the sheet is closed)
                 webSocket.send(Protocol.assistant(true))
@@ -243,7 +259,7 @@ class Connection(
                 val code = response?.code ?: 0
                 val err: Exception = when {
                     code in 300..399 || code == 401 -> SignInNeeded()           // the proxy's login
-                    code == 403 -> TelerouterError("telerouter doesn't know this phone any more. Open the app to add it again.", unauthorized = true)
+                    code == 403 -> TelerouterError("telerouter doesn't know this $device any more. ${addAgain()}", unauthorized = true)
                     response != null -> TelerouterError("telerouter answered $code")
                     else -> TelerouterError(t.message ?: "connection failed")
                 }
@@ -270,9 +286,11 @@ class Connection(
         if (ws !== webSocket) return
         ws = null
         // 1008 = the server refused the token after accepting the socket
-        val e = err ?: if (code == 1008) TelerouterError("telerouter refused this phone. Open the app to add it again.", true) else null
+        val e = err ?: if (code == 1008) TelerouterError("telerouter refused this $device. ${addAgain()}", true) else null
         listener.onClosed(if (closedByUs) null else e)
     }
+
+    private fun addAgain() = if (device == "phone") "Open the app to add it again." else "Set it up again from the phone app."
 
     fun talk() = ws?.send(Protocol.talk(cue = false)) ?: false
     fun cancel() = ws?.send(Protocol.cancel()) ?: false

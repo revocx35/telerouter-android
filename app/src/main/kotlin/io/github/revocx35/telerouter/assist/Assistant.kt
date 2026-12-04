@@ -10,9 +10,8 @@ import android.media.AudioManager
 import androidx.core.content.ContextCompat
 import io.github.revocx35.telerouter.BuildConfig
 import io.github.revocx35.telerouter.audio.Chime
-import io.github.revocx35.telerouter.audio.Mic
+import io.github.revocx35.telerouter.audio.MicIn
 import io.github.revocx35.telerouter.audio.Player
-import io.github.revocx35.telerouter.audio.toLeBytes
 import io.github.revocx35.telerouter.core.Connection
 import io.github.revocx35.telerouter.core.Protocol
 import io.github.revocx35.telerouter.core.ServerConfig
@@ -166,35 +165,5 @@ private class Remember(private val l: Connection.Listener, private val store: St
     override fun onClosed(error: TelerouterError?) {
         if (error?.unauthorized == true) store.dropDevice()
         l.onClosed(error)
-    }
-}
-
-/** The shared microphone in 20 ms frames (telerouter's frame size). */
-private class MicIn : AudioIn {
-    @Volatile private var sink: ((ByteArray) -> Unit)? = null
-    private val frame = ShortArray(320)
-    private var have = 0
-    private val listener = Mic.Listener { samples, count ->
-        val s = sink ?: return@Listener
-        var i = 0
-        while (i < count) {
-            val n = minOf(count - i, frame.size - have)
-            System.arraycopy(samples, i, frame, have, n)
-            have += n; i += n
-            if (have == frame.size) {
-                s(frame.toLeBytes()); have = 0
-            }
-        }
-    }
-
-    override fun attach(sink: (ByteArray) -> Unit) {
-        have = 0
-        this.sink = sink
-        Mic.add(listener)
-    }
-
-    override fun detach() {
-        Mic.remove(listener)
-        sink = null
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.revocx35.telerouter.assist.Message
 import io.github.revocx35.telerouter.assist.Phase
@@ -81,6 +82,33 @@ class ScreensTest {
         compose.onNodeWithText("in the phone's voice", substring = true).assertExists()
         compose.onNode(hasText("Sign out") and hasClickAction()).assertExists()
         assertEquals(null, spoken)
+    }
+
+    @Test fun watchFoundCanBeSetUp() {
+        var setUp = 0
+        compose.setContent {
+            TelerouterTheme {
+                PhoneScreen(PhoneState(base, device = "Zfold7", hasMic = true, watchFound = "Galaxy Watch7 (4F2A)"),
+                    PhoneActions(onWatchSetUp = { setUp++ }))
+            }
+        }
+        compose.onNodeWithText("Set up the watch").performScrollTo().performClick()
+        assertEquals(1, setUp)
+        compose.onRoot().captureRoboImage("build/screenshots/phone-watch-found.png")
+    }
+
+    @Test fun watchAdded() {
+        var removed = 0
+        compose.setContent {
+            TelerouterTheme {
+                PhoneScreen(PhoneState(base, device = "Zfold7", hasMic = true, isAssistant = true,
+                    watchFound = "Galaxy Watch7 (4F2A)", watchAdded = "Galaxy Watch7 (4F2A)"), PhoneActions(onWatchRemove = { removed++ }))
+            }
+        }
+        compose.onNodeWithText("Set up again").performScrollTo().assertExists()
+        compose.onNodeWithText("Remove").performClick()
+        assertEquals(1, removed)
+        compose.onRoot().captureRoboImage("build/screenshots/phone-watch-added.png")
     }
 
     @Test fun dashboardDown() = shot("dashboard-error") {

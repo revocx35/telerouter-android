@@ -21,8 +21,8 @@ android {
         applicationId = "io.github.revocx35.telerouter"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.3.3"
+        versionCode = 11
+        versionName = "0.4.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         // the wake word engine on a device/emulator: ./gradlew :app:connectedDebugAndroidTest
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -78,7 +78,12 @@ android {
 dependencies {
     implementation(project(":core"))
     implementation(project(":microwakeword"))
+    implementation(project(":audio"))
     implementation(libs.kotlinx.coroutines.android)
+    // the watch app: hand-over of the watch's sign-in (Wear OS Data Layer, paired watch + same signing key only)
+    implementation(libs.play.services.wearable)
+    implementation(libs.androidx.fragment)          // play-services-wearable brings Fragment 1.0 (breaks activity results)
+    implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)

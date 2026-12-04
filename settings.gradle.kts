@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "telerouter-android"
-include(":core", ":microwakeword", ":app")
+include(":core", ":audio", ":microwakeword", ":app", ":wear")

@@ -4,12 +4,13 @@
 
 | Module | What |
 |---|---|
-| `core/` (plain Kotlin/JVM) | `ServerUrl` (the sign-in address), `Protocol` (speaker protocol messages), `Trust` (OkHttp clients: system CAs, optional cookie jar and redirect following), `CookieStore`/`StoreCookieJar` (cookies shared with the WebView), `Api` (session check, adding the device, sign-out, renewing the proxy's sign-in), `Connection` (the WebSocket) |
+| `core/` (plain Kotlin/JVM) | `ServerUrl` (the sign-in address), `Protocol` (speaker protocol messages), `Trust` (OkHttp clients: system CAs, optional cookie jar and redirect following), `CookieStore`/`StoreCookieJar` (cookies shared with the WebView), `Api` (session check, adding a device, removing one, sign-out, renewing the proxy's sign-in), `Connection` (the WebSocket), `Handover` + `HostCookies` (phone ↔ watch messages, the watch's cookie jar), `assist/Conversation` (one conversation's logic, shared by phone and watch, JVM-tested) |
+| `audio/` (Android library) | `Mic` (one shared AudioRecord, 10 ms chunks), `MicIn` (20 ms frames for the conversation), `Player` (AudioTrack for telerouter's audio, 20 ms start threshold, usage chosen by the app), `Chime` |
+| `wear/` (the watch app) | `WatchAssistant` (conversations on the watch: Whisper + Piper, renewing the proxy sign-in through the phone), `WatchStore` (address, token + proxy cookies sealed with a Keystore key), `WatchWearService` (setup/forget from the phone), `MainActivity` + `WatchUi` (one round screen, EdgeButton talk/stop), `TalkTile`, debug-only `DebugSetup` |
 | `microwakeword/` (C++/JNI) | microWakeWord inference: TFLite Micro + its audio frontend, from Home Assistant's companion app (see NOTICE) |
-| `app/.../assist/` | `AssistService` (VoiceInteractionService: default assistant, wake word foreground service, screen wake), `AssistSession`, `RecognitionStub`, `AssistTile`, `AssistActivity` (the sheet, over the lock screen), `Assistant` (app-wide: starts conversations, audio focus, the language-pack check), `Conversation` (one conversation's logic, JVM-tested), `DeviceSpeech` (`DeviceRecognizer`: Android's on-device recogniser fed through a pipe; `DeviceVoice`: TextToSpeech; `checkLanguagePack`) |
-| `app/.../audio/` | `Mic` (one shared AudioRecord, 10 ms chunks), `Player` (AudioTrack for telerouter's audio, media usage, 20 ms start threshold), `Chime` |
+| `app/.../assist/` | `AssistService` (VoiceInteractionService: default assistant, wake word foreground service, screen wake), `AssistSession`, `RecognitionStub`, `AssistTile`, `AssistActivity` (the sheet, over the lock screen), `Assistant` (app-wide: starts conversations, audio focus, the language-pack check), `DeviceSpeech` (`DeviceRecognizer`: Android's on-device recogniser fed through a pipe; `DeviceVoice`: TextToSpeech; `checkLanguagePack`) |
 | `app/.../wake/` | `WakeWord` (the model on the shared mic, 2 s cool-down) |
-| `app/.../data/` | `Store` (address, device token sealed with an AES-GCM Keystore key, settings), `WebCookies` (CookieManager), `Net`, `DeviceLink` (adds the phone once signed in) |
+| `app/.../data/` | `Store` (address, device token sealed with an AES-GCM Keystore key, settings, the watch it set up), `WebCookies` (CookieManager), `Net`, `DeviceLink` (adds the phone once signed in), `WatchLink` + `PhoneWearService` (sets the watch up, renews its proxy sign-in) |
 | `app/.../ui/` | `MainActivity` (address → dashboard, "This phone" over it), `Dashboard` (the WebView and its navigation rules), `Screens` (ConnectScreen, PhoneScreen, DashboardError), `AssistSheet`, theme |
 
 ## Sign-in and the dashboard
@@ -98,6 +99,31 @@ DeviceLink (every 3 s while not added, and on page loads): GET /api/session with
 - Errors that need the app (the proxy wants a login; telerouter refused the token, which also drops it so the
   phone is added again at the next sign-in) show *Open telerouter* in the sheet.
 
+## The watch (Wear OS, 0.4.0 / wear 0.1.0)
+
+A watch has no browser, so it can't pass the sign-in proxy (Authentik forward auth) in front of telerouter. The
+owner chose that the phone hands its sign-in over (rather than exempting `/ws/client` in the proxy):
+
+```
+phone "This phone → Watch → Set up"                                   watch (same package name + signing key)
+  CapabilityClient "telerouter_watch" ── finds the watch app
+  admin session (WebView cookies): POST /api/clients/enroll + /api/client/enroll {platform:"wearos"} ─▶ trc_ token
+  Data Layer request /telerouter/setup {base, token, client_id, name, proxy cookies} ─────────────▶ WatchWearService
+                                                                     WatchStore: token + cookies sealed (Keystore) ◀┘ "ok"
+tap / tile / Home key double press ─▶ MainActivity ─▶ WatchAssistant ─▶ Conversation (shared with the phone)
+   Connection wss://<address>/ws/client  X-Telerouter-Token + proxy cookies (HostCookies), hello{platform:"wearos"}
+   proxy redirect/401 ─▶ Data Layer request /telerouter/sign-in {client_id} ─▶ PhoneWearService (only for the
+       watch it set up): Api.renewSignIn() with the WebView's cookies ─▶ {ok, fresh proxy cookies} ─▶ retry once
+   talk{cue:false} · mic audio ─▶ Whisper ─▶ Jarvis ─▶ Piper audio ─▶ Player (USAGE_ASSISTANT: speaker or earbuds)
+```
+
+- Only the proxy's cookies leave the phone: `Handover.proxyCookies` drops telerouter's own `__Host-telerouter*`
+  (admin session, SSO binding); `HostCookies` on the watch keeps cookies only for telerouter's host and refuses them too.
+- *Set up again* deletes the old watch device first; *Remove* and the phone's *Sign out* delete it in telerouter and
+  send `/telerouter/forget`. telerouter refusing the token (device removed in the web UI) makes the watch forget it.
+- Speech: no wake word (battery) and no on-device recogniser on the watch: telerouter's Whisper and Piper.
+  The screen stays on during a conversation; swiping the app away ends it.
+
 ## Protocol
 
 telerouter's speaker protocol (see telerouter's ARCHITECTURE.md §3.1 and §3.4), plus extensions the phone uses
@@ -130,4 +156,16 @@ reason (network, server restart) sends nothing, so the server can tell the two a
 - Audio: nothing leaves the phone until the wake word, a button or a tap starts a conversation. During one,
   only the listening parts (and calls) are sent. With speech on the phone only the recognised words are sent
   (audio only in calls and for the Whisper fallback), and recognition is on-device only.
-- No third-party SDKs and no analytics. Logs never contain tokens or transcripts.
+- No analytics. The only third-party SDK is Google's `play-services-wearable` (Data Layer) for the watch hand-over.
+  Logs never contain tokens or transcripts.
+
+### Threat model: the watch hand-over
+
+| Threat | Mitigation |
+|---|---|
+| Another app or device receives the watch's token/cookies | Data Layer messages reach only the paired watch, and only an app with this package name **and signing key**; traffic between them is encrypted by Google Play services (Bluetooth, or Google's cloud relay when the watch is on its own network) |
+| The watch (lost/stolen) is used to administer telerouter | The watch never gets telerouter's admin session, only its own device token (speaker rights) and the proxy's cookie. Remove it in telerouter (or on the phone) to revoke the token |
+| A forged request asks the phone for fresh proxy cookies | `PhoneWearService` answers only for the device id of the watch it set up, and only with proxy cookies |
+| Secrets at rest on the watch | Token and cookies sealed with an AES-256-GCM key in the watch's Android Keystore; no backups (`allowBackup=false`) |
+| Malformed hand-over data | `Handover.parse*`: size cap (16 KiB), https origin only, `trc_` token shape, cookie name/size checks |
+| Debug hand-over shortcut | `DebugSetup` exists only in debug builds and needs `android.permission.DUMP` (adb shell) |

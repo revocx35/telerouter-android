@@ -82,6 +82,12 @@ data class PhoneState(
     val speechPackReady: Boolean = true,
     val wakeScreen: Boolean = true,
     val confirmSignOut: Boolean = false,
+    /** A reachable watch with the telerouter watch app (its name), or null. */
+    val watchFound: String? = null,
+    /** The watch this phone added to telerouter, or null. */
+    val watchAdded: String? = null,
+    val watchBusy: Boolean = false,
+    val watchMessage: String? = null,
 )
 
 class PhoneActions(
@@ -90,6 +96,7 @@ class PhoneActions(
     val onDeviceSpeech: (Boolean) -> Unit = {},
     val onScreen: (Boolean) -> Unit = {}, val onSignOut: () -> Unit = {}, val onConfirmSignOut: (Boolean) -> Unit = {},
     val onChangeServer: () -> Unit = {},
+    val onWatchSetUp: () -> Unit = {}, val onWatchRemove: () -> Unit = {},
 )
 
 @Composable
@@ -108,6 +115,7 @@ fun PhoneScreen(s: PhoneState, a: PhoneActions) {
                 AssistantCard(s, a)
                 WakeCard(s, a)
                 AnswersCard(s, a)
+                WatchCard(s, a)
                 AccountCard(s, a)
             }
         }
@@ -191,8 +199,29 @@ private fun AnswersCard(s: PhoneState, a: PhoneActions) = Section("Speech") {
 }
 
 @Composable
+private fun WatchCard(s: PhoneState, a: PhoneActions) = Section("Watch") {
+    when {
+        s.watchAdded != null -> Hint("“${s.watchAdded}” talks to Jarvis on its own. The phone keeps its sign-in at " +
+            "${host(s.base)} fresh while the watch is connected to the phone." +
+            if (s.watchFound == null) " The watch isn't connected right now." else "")
+        s.watchFound != null -> Hint("Found “${s.watchFound}” with the telerouter watch app. Set it up: the phone adds it to telerouter " +
+            "as a speaker of its own and hands it the sign-in (the watch has no browser to sign in with).")
+        else -> Hint("Install telerouter on your Galaxy Watch (Wear OS) and open it once; it shows up here to set up.")
+    }
+    s.watchMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (s.watchFound != null) Button(onClick = a.onWatchSetUp, enabled = !s.watchBusy && s.device != null) {
+            Text(if (s.watchBusy) "Setting up…" else if (s.watchAdded != null) "Set up again" else "Set up the watch")
+        }
+        if (s.watchAdded != null) TextButton(onClick = a.onWatchRemove, enabled = !s.watchBusy) {
+            Text("Remove", color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@Composable
 private fun AccountCard(s: PhoneState, a: PhoneActions) = Section("Account") {
-    Hint("Signed in at ${host(s.base)}. Signing out removes this phone from telerouter's speakers and forgets the sign-in on the phone.")
+    Hint("Signed in at ${host(s.base)}. Signing out removes this phone (and its watch) from telerouter's speakers and forgets the sign-in on the phone.")
     if (s.confirmSignOut) {
         Hint("Sign out and remove this phone from telerouter?")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

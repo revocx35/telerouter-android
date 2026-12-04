@@ -103,6 +103,15 @@ class Store(context: Context, private val sealer: Sealer = KeystoreSealer()) {
         wakeWord = false
     }
 
+    /** The watch this phone added to telerouter (its device id there, and its name), or null. */
+    var watchClientId: String?
+        get() = prefs.getString("watch_client_id", null)
+        set(v) = prefs.edit { if (v == null) remove("watch_client_id") else putString("watch_client_id", v) }
+
+    var watchName: String?
+        get() = prefs.getString("watch_name", null)
+        set(v) = prefs.edit { if (v == null) remove("watch_name") else putString("watch_name", v) }
+
     var wakeWord: Boolean
         get() = prefs.getBoolean("wake_word", false)
         set(v) = prefs.edit { putBoolean("wake_word", v) }

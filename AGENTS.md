@@ -1,20 +1,35 @@
 # AGENTS.md: notes for AI coding agents
 
 telerouter for Android: telerouter's web UI as the phone's dashboard (WebView) and the phone as a telerouter speaker
-and digital assistant ("Hey Jarvis" on the device).
+and digital assistant ("Hey Jarvis" on the device), plus a Wear OS watch app (`wear/`, Galaxy Watch) that talks to
+Jarvis from the wrist and gets its sign-in from the phone.
+
+## Layout
+
+| Module | What |
+|---|---|
+| `core/` (JVM) | protocol, connection, API, `Handover` (phone ↔ watch messages, `HostCookies`), **and `assist/Conversation`** (shared by phone and watch, JVM-tested) |
+| `audio/` (Android lib) | `Mic`, `MicIn` (20 ms frames), `Player`, `Chime`: shared by phone and watch |
+| `microwakeword/` | the wake word engine (C++/JNI), phone only |
+| `app/` | the phone app (WebView dashboard, assistant, wake word, `data/WatchLink` + `PhoneWearService`) |
+| `wear/` | the watch app (`WatchAssistant`, `WatchStore`, `WatchWearService`, `TalkTile`, `WatchUi`; debug-only `DebugSetup`) |
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, and telerouter's ARCHITECTURE.md §3 for the speaker protocol
 (github.com/revocx35/telerouter). [CLAUDE.md](CLAUDE.md) holds the same rules for Claude sessions.
 
 ## Commands
 
 ```bash
-./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug     # JDK 21, SDK 37, NDK 27.2.12479018, CMake 3.22.1
-./gradlew :app:testDebugUnitTest -Proborazzi.test.record=true                      # screenshots -> app/build/screenshots/
+./gradlew :core:test :app:testDebugUnitTest :wear:testDebugUnitTest :app:lintDebug :wear:lintDebug :app:assembleDebug :wear:assembleDebug   # JDK 21, SDK 37, NDK 27.2.12479018, CMake 3.22.1
+./gradlew :app:testDebugUnitTest :wear:testDebugUnitTest -Proborazzi.test.record=true   # screenshots -> app|wear/build/screenshots/
 ./gradlew :app:connectedDebugAndroidTest                                          # wake word engine + on-device speech on an emulator (x86_64 lib is built)
 TR_IT_URL=... TR_IT_USER=... TR_IT_PASSWORD=... TR_IT_WAV=... ./gradlew :core:test --tests '*LiveServerTest*'   # real telerouter (README)
 ```
 Releases are signed by hand (key outside the repo, never in CI): bump `versionCode`/`versionName`, build
 `:app:assembleRelease` with `keystore.properties`, then `gh release create vX.Y.Z <apk>`.
+The watch app is released **separately** as `wear-vX.Y.Z` with `--latest=false`, signed with the **same key**
+(`:wear:assembleRelease`): the self-hosted F-Droid repo serves every APK of the *latest* release, and the watch APK
+has the phone's package name, so it must never be in a phone release. Install it on the watch with
+`adb pair`/`adb connect` (Wi-Fi debugging on the watch) and `adb install`.
 
 ## Conventions
 
@@ -29,6 +44,11 @@ Releases are signed by hand (key outside the repo, never in CI): bump `versionCo
 - New screen: a Robolectric screenshot test (light/dark, phone width).
 - Dashboard features belong in telerouter's web UI, not here: the app shows it. Only what a page can't do is
   native (assistant, wake word, sheet, audio/screen settings). Links from the UI into the app: `telerouter-app://`.
+- Phone ↔ watch messages live in `core/Handover.kt` (JSON, size-capped, parsed defensively) and nowhere else.
+  The phone hands over only the proxy's cookies (`Handover.proxyCookies`): telerouter's own `__Host-telerouter*`
+  session never leaves the phone, and the watch's `HostCookies` refuses to keep them too.
+- The watch has no wake word and no on-device speech: telerouter's Whisper hears it and Piper answers (USAGE_ASSISTANT).
+  It says `platform: "wearos"` in `hello` and enrollment, so telerouter ranks it as a speaker, not a phone.
 - Network calls never on the main thread (`DeviceLink.ensure` runs on IO): StrictMode crashes the app.
 - Update README, ARCHITECTURE.md and this file with every feature. Commits end with the `Co-Authored-By`
   trailer. Run gitleaks before pushing (no LAN addresses, home paths or keys in the repo).
@@ -38,7 +58,11 @@ Releases are signed by hand (key outside the repo, never in CI): bump `versionCo
 - Send audio before a trigger, or log tokens or transcripts.
 - Trust user-installed CAs in release builds, turn off hostname verification, or skip WebView certificate errors.
 - Add a JavaScript bridge to the WebView, or honour `telerouter-app://` links from other origins.
-- Commit keystores or `keystore.properties`. Add analytics or Google SDKs.
+- Commit keystores or `keystore.properties`. Add analytics or Google SDKs (the one exception the owner chose:
+  `play-services-wearable` for the phone → watch hand-over, Data Layer only, no other Play services).
+- Hand the watch telerouter's admin session, or answer `PATH_SIGN_IN` for any device id but the watch this phone set up.
+- Give the watch a different package name or signing key than the phone app: the Data Layer then silently connects nothing.
+- Attach the watch APK to a phone release (F-Droid would index it as the phone app).
 - Use Android's network speech recogniser (`createSpeechRecognizer`): only `createOnDeviceSpeechRecognizer`, so the
   audio stays on the phone.
 
@@ -107,5 +131,15 @@ Releases are signed by hand (key outside the repo, never in CI): bump `versionCo
   toolchain ("does not provide JAVA_COMPILER"), run with `JAVA_HOME=<jdk21>` and
   `-Porg.gradle.java.installations.auto-detect=false -Porg.gradle.java.installations.paths=<jdk21>`.
 - Android 11+ needs `<queries>` for `android.speech.RecognitionService` and `TTS_SERVICE`, or the services are hidden.
+- **Watch (0.4.0 / wear 0.1.0)**: the Wear OS 5 emulator (`system-images;android-34;android-wear;x86_64`, AVD
+  `wearos_large_round`) is userdebug: `adb root`, the test CA as a user CA, `adb reverse tcp:8443 tcp:8443`, address
+  `https://localhost:8443`, and the debug-only `DebugSetup` receiver (`am broadcast -a
+  io.github.revocx35.telerouter.wear.DEBUG_SETUP -n <pkg>.debug/io.github.revocx35.telerouter.wear.DebugSetup --es setup '<Handover.setup JSON>'`)
+  replace the phone. Its screen sleeps on the charger face: `input keyevent KEYCODE_WAKEUP` + `svc power stayon true`.
+  Verified there against telerouter 0.32.1: connect (`wearos`), listen → idle on the emulator's silent mic, a `say`
+  played (~5.7 s of frames in `dumpsys media.audio_flinger`), device removed → the watch forgets it. The Data Layer
+  hand-over itself needs a real paired phone + watch (not testable on emulators without the companion app).
+- Gradle needs `-Xmx2560m`/Metaspace 1 g with the wear module (512 m ran out of Metaspace).
+- `play-services-wearable` pulls Fragment 1.0, which breaks `registerForActivityResult` (lint error): Fragment is pinned.
 - An Android 17 VoiceInteractionService can start the microphone foreground service (types=0x80 seen in
   `dumpsys activity services`).

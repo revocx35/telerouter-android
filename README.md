@@ -21,7 +21,14 @@ dad") run through the phone too.
   telerouter, Whisper hears the same audio as before. The network recogniser is never used.
 - **Assistant settings** ("This phone"): speech on the phone or on telerouter; spoken answers or text only;
   turn the screen on for "Hey Jarvis" and show the conversation over the lock screen (it stays locked).
-- **No Google SDKs, no analytics**: the app talks only to your telerouter (and your sign-in pages). Speech on the
+- **On your watch** (Wear OS, e.g. Galaxy Watch7): open telerouter on the watch, its tile, or put it on the
+  Home key's double press, and it listens at once; Jarvis answers as text and in telerouter's voice on the watch's
+  speaker (or your earbuds). The watch can't sign in to a proxy like Authentik itself, so the **phone sets it up**:
+  *This phone → Watch → Set up the watch* adds the watch to telerouter as a speaker of its own and hands it its
+  token and the proxy's sign-in (never telerouter's admin session), and later renews that sign-in when the watch
+  asks. *Remove* (or signing out on the phone) deletes the watch from telerouter.
+- **No analytics, and no Google SDKs except one**: Google's Wear OS Data Layer (`play-services-wearable`), used only
+  for the phone ↔ watch hand-over. Otherwise the app talks only to your telerouter (and your sign-in pages). Speech on the
   phone uses Android's own on-device services; the audio doesn't leave the phone. The device token is
   encrypted with the Android Keystore. User-installed CAs are never trusted.
 
@@ -35,14 +42,21 @@ dad") run through the phone too.
    *Digital assistant app* → telerouter, then turn on **"Hey Jarvis"** if you want the wake word. Android shows a
    small "Listening" notification while it is on.
 
+**Watch**: install the watch APK (release `wear-vX.Y.Z`) on the watch, e.g. with Wi-Fi debugging on the watch
+(*Settings → Developer options → Wireless debugging*): `adb pair <ip>:<pair port>` with the shown code, then
+`adb connect <ip>:<port>` and `adb install telerouter-wear-X.Y.Z.apk`. Open it once, then on the phone: *This phone
+→ Watch → Set up the watch*. On a Galaxy Watch, *Settings → Advanced features → Customize keys → Double press* →
+telerouter opens Jarvis from the Home key. The watch needs phone app 0.4.0 or newer, signed with the same key.
+
 The dashboard's *Talk* button and *This phone* (in its menu) open the phone's own screens. *Sign out* removes the
 phone from telerouter's speakers. Upgrading from 0.1.x: enter the address once; the phone stays the same speaker.
 
 ## Build and test
 
 ```bash
-./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug     # JDK 21, SDK 37, NDK 27.2, CMake 3.22.1
-./gradlew :app:testDebugUnitTest -Proborazzi.test.record=true                      # screenshots -> app/build/screenshots/
+./gradlew :core:test :app:testDebugUnitTest :wear:testDebugUnitTest :app:lintDebug :wear:lintDebug \
+  :app:assembleDebug :wear:assembleDebug                                          # JDK 21, SDK 37, NDK 27.2, CMake 3.22.1
+./gradlew :app:testDebugUnitTest :wear:testDebugUnitTest -Proborazzi.test.record=true   # screenshots -> */build/screenshots/
 ./gradlew :app:connectedDebugAndroidTest                                          # wake word engine, on-device speech (device/emulator)
 TR_IT_URL=https://host:8443 TR_IT_USER=admin TR_IT_PASSWORD=... TR_IT_WAV=speech.wav [TR_IT_CA=ca.pem] \
   ./gradlew :core:test --tests '*LiveServerTest*'                                  # against a real telerouter

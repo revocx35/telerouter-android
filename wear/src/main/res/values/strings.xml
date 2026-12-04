@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">telerouter</string>
+    <string name="tile_label">Jarvis</string>
+    <string name="tile_description">Talk to Jarvis</string>
+</resources>

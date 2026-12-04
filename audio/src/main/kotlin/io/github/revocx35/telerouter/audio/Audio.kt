@@ -8,6 +8,7 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
+import io.github.revocx35.telerouter.assist.AudioIn
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import kotlin.math.PI
@@ -114,12 +115,12 @@ fun ShortArray.toLeBytes(count: Int = size): ByteArray {
 }
 
 /**
- * Plays what telerouter sends (16 kHz mono PCM16) as the assistant's voice, at the media volume (the volume keys
- * control it while the sheet is open). Writes happen on one thread.
+ * Plays what telerouter sends (16 kHz mono PCM16) as the assistant's voice, by default at the media volume (the
+ * volume keys control it while the sheet is open). Writes happen on one thread.
  */
-class Player {
+class Player(usage: Int = AudioAttributes.USAGE_MEDIA) {
     private val track = AudioTrack.Builder()
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+        .setAudioAttributes(AudioAttributes.Builder().setUsage(usage)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
@@ -176,5 +177,35 @@ object Chime {
             }
         }
         return samples.toShortArray().toLeBytes()
+    }
+}
+
+/** The shared microphone in 20 ms frames (telerouter's frame size), as the conversation takes it. */
+class MicIn : AudioIn {
+    @Volatile private var sink: ((ByteArray) -> Unit)? = null
+    private val frame = ShortArray(320)
+    private var have = 0
+    private val listener = Mic.Listener { samples, count ->
+        val s = sink ?: return@Listener
+        var i = 0
+        while (i < count) {
+            val n = minOf(count - i, frame.size - have)
+            System.arraycopy(samples, i, frame, have, n)
+            have += n; i += n
+            if (have == frame.size) {
+                s(frame.toLeBytes()); have = 0
+            }
+        }
+    }
+
+    override fun attach(sink: (ByteArray) -> Unit) {
+        have = 0
+        this.sink = sink
+        Mic.add(listener)
+    }
+
+    override fun detach() {
+        Mic.remove(listener)
+        sink = null
     }
 }

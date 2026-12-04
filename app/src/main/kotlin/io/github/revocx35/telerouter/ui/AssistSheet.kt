@@ -76,8 +76,8 @@ fun AssistSheet(state: UiState, name: String, onMic: () -> Unit, onStop: () -> U
                     TextButton(onClick = onStop) { Text(if (state.phase in listOf(Phase.SPEAKING, Phase.THINKING, Phase.LISTENING)) "Stop" else "Close") }
                 }
                 Messages(state.messages, state.partial)
-                if (state.error != null) {
-                    Text(state.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+                state.error?.let { error ->
+                    Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(vertical = 8.dp))
                     if (state.needsApp) TextButton(onClick = onOpenApp) { Text("Open telerouter") }
                 }

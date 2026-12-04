@@ -67,8 +67,9 @@ object Protocol {
 
     /** [speech] false: answers come as text only (telerouter doesn't speak them to this phone).
      *  [deviceStt]: the phone recognises speech itself and sends [utterance]s instead of listening audio. */
-    fun hello(version: String, aec: Boolean, speech: Boolean = true, deviceStt: Boolean = false): String = buildJsonObject {
-        put("type", "hello"); put("version", version); put("platform", "android")
+    fun hello(version: String, aec: Boolean, speech: Boolean = true, deviceStt: Boolean = false,
+              platform: String = PLATFORM_PHONE): String = buildJsonObject {
+        put("type", "hello"); put("version", version); put("platform", platform)
         put("aec", aec); put("transcript", true); put("speech", speech)
         if (deviceStt) put("stt", "device")
     }.toString()
@@ -83,6 +84,9 @@ object Protocol {
     fun wake(): String = buildJsonObject { put("type", "wake") }.toString()
 
     const val MAX_UTTERANCE = 2000
+    /** telerouter ranks "android*" devices as phones (Voice -> Who answers); the watch is a speaker of its own. */
+    const val PLATFORM_PHONE = "android"
+    const val PLATFORM_WATCH = "wearos"
     const val FEATURE_UTTERANCE = "utterance"
 
     /** Start a turn. cue=false: the phone played its own start sound, so the server listens at once. */

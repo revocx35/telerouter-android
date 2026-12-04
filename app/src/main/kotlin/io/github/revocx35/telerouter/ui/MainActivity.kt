@@ -45,6 +45,7 @@ import io.github.revocx35.telerouter.core.ServerUrl
 import io.github.revocx35.telerouter.core.Trust
 import io.github.revocx35.telerouter.data.DeviceLink
 import io.github.revocx35.telerouter.data.Net
+import io.github.revocx35.telerouter.data.WatchLink
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -62,6 +63,8 @@ class MainActivity : ComponentActivity() {
     private var phoneOpen by mutableStateOf(false)
     private var dashboard by mutableStateOf<Dashboard?>(null)
     private val link by lazy { DeviceLink(applicationContext, app.store) }
+    private val watch by lazy { WatchLink(applicationContext, app.store) }
+    private var watchNode: WatchLink.Watch? = null
     private var adding = false
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
@@ -213,7 +216,39 @@ class MainActivity : ComponentActivity() {
         phone = phone.copy(base = s.baseUrl ?: "", device = s.server()?.name, isAssistant = AssistService.isAssistant(this),
             wakeWord = s.wakeWord, spokenAnswers = s.spokenAnswers, wakeScreen = s.wakeScreen,
             deviceSpeech = s.deviceSpeech, deviceSpeechAvailable = onDeviceRecognition(this), speechPackReady = s.speechPack.isNotEmpty(),
-            hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+            hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+            watchAdded = s.watchName)
+        lifecycleScope.launch {
+            watchNode = watch.find()
+            phone = phone.copy(watchFound = watchNode?.name)
+        }
+    }
+
+    private fun setUpWatch() {
+        lifecycleScope.launch {
+            val w = watchNode ?: watch.find() ?: run {
+                phone = phone.copy(watchMessage = "No watch with telerouter is connected."); return@launch
+            }
+            phone = phone.copy(watchBusy = true, watchMessage = null)
+            val msg = try {
+                val cfg = watch.setUp(w)
+                Toast.makeText(this@MainActivity, "“${cfg.name}” is set up", Toast.LENGTH_LONG).show()
+                null
+            } catch (e: IOException) {
+                e.message ?: "Setting up the watch failed"
+            }
+            phone = phone.copy(watchBusy = false, watchMessage = msg)
+            refresh()
+        }
+    }
+
+    private fun removeWatch() {
+        lifecycleScope.launch {
+            phone = phone.copy(watchBusy = true, watchMessage = null)
+            watch.remove()
+            phone = phone.copy(watchBusy = false)
+            refresh()
+        }
     }
 
     private fun phoneActions() = PhoneActions(
@@ -228,6 +263,8 @@ class MainActivity : ComponentActivity() {
         onConfirmSignOut = { phone = phone.copy(confirmSignOut = it) },
         onSignOut = { signOut(everything = false) },
         onChangeServer = { signOut(everything = true) },
+        onWatchSetUp = ::setUpWatch,
+        onWatchRemove = ::removeWatch,
     )
 
     private fun openAssistantSettings() {
@@ -263,6 +300,7 @@ class MainActivity : ComponentActivity() {
         val clientId = app.store.server()?.clientId ?: ""
         app.assistant.current.value?.end()
         lifecycleScope.launch {
+            if (app.store.watchClientId != null) watch.remove()      // its sign-in came from this one
             if (base != null) withContext(Dispatchers.IO) { Net.api(base).signOut(clientId) }
             app.store.forget(everything)
             AssistService.applySetting(this@MainActivity)
