@@ -9,10 +9,10 @@ Jarvis from the wrist and gets its sign-in from the phone.
 | Module | What |
 |---|---|
 | `core/` (JVM) | protocol, connection, API, `Handover` (phone ↔ watch messages, `HostCookies`), **and `assist/Conversation`** (shared by phone and watch, JVM-tested) |
-| `audio/` (Android lib) | `Mic`, `MicIn` (20 ms frames), `Player`, `Chime`: shared by phone and watch |
-| `microwakeword/` | the wake word engine (C++/JNI), phone only |
+| `audio/` (Android lib) | `Mic`, `MicIn` (20 ms frames), `Player`, `Chime`, `wake/WakeWord` + the "Hey Jarvis" model (`assets/wakeword`): shared by phone and watch |
+| `microwakeword/` | the wake word engine (C++/JNI), used through `audio/`'s `WakeWord` |
 | `app/` | the phone app (WebView dashboard, assistant, wake word, `data/WatchLink` + `PhoneWearService`) |
-| `wear/` | the watch app (`WatchAssistant`, `WatchStore`, `WatchWearService`, `TalkTile`, `WatchUi`; debug-only `DebugSetup`) |
+| `wear/` | the watch app (`WatchAssistant`, `WatchStore`, `WatchWearService`, `WakeService` + `BootReceiver`, `TalkTile`, `WatchUi`; debug-only `DebugSetup`) |
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, and telerouter's ARCHITECTURE.md §3 for the speaker protocol
 (github.com/revocx35/telerouter). [CLAUDE.md](CLAUDE.md) holds the same rules for Claude sessions.
 
@@ -47,7 +47,11 @@ has the phone's package name, so it must never be in a phone release. Install it
 - Phone ↔ watch messages live in `core/Handover.kt` (JSON, size-capped, parsed defensively) and nowhere else.
   The phone hands over only the proxy's cookies (`Handover.proxyCookies`): telerouter's own `__Host-telerouter*`
   session never leaves the phone, and the watch's `HostCookies` refuses to keep them too.
-- The watch has no wake word and no on-device speech: telerouter's Whisper hears it and Piper answers (USAGE_ASSISTANT).
+- The watch has no on-device speech: telerouter's Whisper hears it and Piper answers (USAGE_ASSISTANT). Its
+  "Hey Jarvis" (wear 0.2.0, off by default) listens **only while the screen is on**: `WakeService` is a microphone
+  foreground service that opens the mic on `SCREEN_ON` and closes it on `SCREEN_OFF` (ambient counts as off). It
+  can only be started from the open app (`MainActivity.onResume`); `START_NOT_STICKY`, and after a reboot
+  `BootReceiver` only posts a "open the app once" notification.
   It says `platform: "wearos"` in `hello` and enrollment, so telerouter ranks it as a speaker, not a phone.
 - Network calls never on the main thread (`DeviceLink.ensure` runs on IO): StrictMode crashes the app.
 - Update README, ARCHITECTURE.md and this file with every feature. Commits end with the `Co-Authored-By`
@@ -63,6 +67,11 @@ has the phone's package name, so it must never be in a phone release. Install it
 - Hand the watch telerouter's admin session, or answer `PATH_SIGN_IN` for any device id but the watch this phone set up.
 - Give the watch a different package name or signing key than the phone app: the Data Layer then silently connects nothing.
 - Attach the watch APK to a phone release (F-Droid would index it as the phone app).
+- Start the watch's `WakeService` from the background (boot, a receiver, the system restarting it): Android 14+
+  refuses a microphone service started there (`ForegroundServiceStartNotAllowedException`/no mic access).
+- Try to use the watch's wake word DSP: on the Galaxy Watch7 it needs `MANAGE_SOUND_TRIGGER`/`CAPTURE_AUDIO_HOTWORD`
+  (signature|privileged), its 3 slots (`/vendor/etc/sound_trigger_info.xml`) are Bixby's, Google's and a sound
+  detector's fixed models, and it is off with the screen off anyway.
 - Use Android's network speech recogniser (`createSpeechRecognizer`): only `createOnDeviceSpeechRecognizer`, so the
   audio stays on the phone.
 
@@ -141,5 +150,10 @@ has the phone's package name, so it must never be in a phone release. Install it
   hand-over itself needs a real paired phone + watch (not testable on emulators without the companion app).
 - Gradle needs `-Xmx2560m`/Metaspace 1 g with the wear module (512 m ran out of Metaspace).
 - `play-services-wearable` pulls Fragment 1.0, which breaks `registerForActivityResult` (lint error): Fragment is pinned.
+- **Watch screen: the EdgeButton only shows in full at the end of the list.** With the two switches the idle list is
+  longer than the round screen, so the mic button was collapsed (tests clicked nothing). `Talk` scrolls to the last
+  item whenever the items or the phase change; keep the idle screen short (no version line there).
+- Real-watch checks: Wireless debugging on the watch shows up over mDNS (`adb mdns services`), so `adb pair <ip:port>
+  <code>` needs only the code; the watch drops Wi-Fi debugging when it sleeps or goes back to Bluetooth.
 - An Android 17 VoiceInteractionService can start the microphone foreground service (types=0x80 seen in
   `dumpsys activity services`).

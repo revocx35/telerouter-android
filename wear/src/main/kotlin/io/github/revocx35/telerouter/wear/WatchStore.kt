@@ -108,4 +108,9 @@ class WatchStore(context: Context, private val sealer: Sealer = KeystoreSealer()
     var spokenAnswers: Boolean
         get() = prefs.getBoolean("spoken_answers", true)
         set(v) = prefs.edit { putBoolean("spoken_answers", v) }
+
+    /** Listen for "Hey Jarvis" while the screen is on ([WakeService]). Off by default: it costs battery. */
+    var wakeWord: Boolean
+        get() = prefs.getBoolean("wake_word", false)
+        set(v) = prefs.edit { putBoolean("wake_word", v) }
 }

@@ -6,7 +6,7 @@
 |---|---|
 | `core/` (plain Kotlin/JVM) | `ServerUrl` (the sign-in address), `Protocol` (speaker protocol messages), `Trust` (OkHttp clients: system CAs, optional cookie jar and redirect following), `CookieStore`/`StoreCookieJar` (cookies shared with the WebView), `Api` (session check, adding a device, removing one, sign-out, renewing the proxy's sign-in), `Connection` (the WebSocket), `Handover` + `HostCookies` (phone ↔ watch messages, the watch's cookie jar), `assist/Conversation` (one conversation's logic, shared by phone and watch, JVM-tested) |
 | `audio/` (Android library) | `Mic` (one shared AudioRecord, 10 ms chunks), `MicIn` (20 ms frames for the conversation), `Player` (AudioTrack for telerouter's audio, 20 ms start threshold, usage chosen by the app), `Chime` |
-| `wear/` (the watch app) | `WatchAssistant` (conversations on the watch: Whisper + Piper, renewing the proxy sign-in through the phone), `WatchStore` (address, token + proxy cookies sealed with a Keystore key), `WatchWearService` (setup/forget from the phone), `MainActivity` + `WatchUi` (one round screen, EdgeButton talk/stop), `TalkTile`, debug-only `DebugSetup` |
+| `wear/` (the watch app) | `WatchAssistant` (conversations on the watch: Whisper + Piper, renewing the proxy sign-in through the phone), `WatchStore` (address, token + proxy cookies sealed with a Keystore key), `WatchWearService` (setup/forget from the phone), `WakeService` ("Hey Jarvis" while the screen is on) + `BootReceiver`, `MainActivity` + `WatchUi` (one round screen, EdgeButton talk/stop, two switches), `TalkTile`, debug-only `DebugSetup` |
 | `microwakeword/` (C++/JNI) | microWakeWord inference: TFLite Micro + its audio frontend, from Home Assistant's companion app (see NOTICE) |
 | `app/.../assist/` | `AssistService` (VoiceInteractionService: default assistant, wake word foreground service, screen wake), `AssistSession`, `RecognitionStub`, `AssistTile`, `AssistActivity` (the sheet, over the lock screen), `Assistant` (app-wide: starts conversations, audio focus, the language-pack check), `DeviceSpeech` (`DeviceRecognizer`: Android's on-device recogniser fed through a pipe; `DeviceVoice`: TextToSpeech; `checkLanguagePack`) |
 | `app/.../wake/` | `WakeWord` (the model on the shared mic, 2 s cool-down) |
@@ -99,7 +99,7 @@ DeviceLink (every 3 s while not added, and on page loads): GET /api/session with
 - Errors that need the app (the proxy wants a login; telerouter refused the token, which also drops it so the
   phone is added again at the next sign-in) show *Open telerouter* in the sheet.
 
-## The watch (Wear OS, 0.4.0 / wear 0.1.0)
+## The watch (Wear OS, 0.4.0 / wear 0.2.0)
 
 A watch has no browser, so it can't pass the sign-in proxy (Authentik forward auth) in front of telerouter. The
 owner chose that the phone hands its sign-in over (rather than exempting `/ws/client` in the proxy):
@@ -121,8 +121,28 @@ tap / tile / Home key double press ─▶ MainActivity ─▶ WatchAssistant ─
   (admin session, SSO binding); `HostCookies` on the watch keeps cookies only for telerouter's host and refuses them too.
 - *Set up again* deletes the old watch device first; *Remove* and the phone's *Sign out* delete it in telerouter and
   send `/telerouter/forget`. telerouter refusing the token (device removed in the web UI) makes the watch forget it.
-- Speech: no wake word (battery) and no on-device recogniser on the watch: telerouter's Whisper and Piper.
-  The screen stays on during a conversation; swiping the app away ends it.
+- Speech: no on-device recogniser on the watch: telerouter's Whisper and Piper. The screen stays on during a
+  conversation; swiping the app away ends it.
+
+### "Hey Jarvis" on the watch (wear 0.2.0, off by default)
+
+```
+switch "Hey Jarvis" (open app) ─▶ startForegroundService(WakeService, type microphone, ongoing notification)
+SCREEN_ON  ─▶ WakeWord.start(): Mic (16 kHz) ─▶ microWakeWord (same model and engine as the phone, on the CPU)
+SCREEN_OFF ─▶ WakeWord.stop(): microphone closed, the service only waits
+detected   ─▶ buzz ─▶ WatchAssistant.begin() (same Mic: no words lost) ─▶ MainActivity (EXTRA_WAKE)
+conversation listening/thinking/speaking ─▶ WakeWord.paused (a second "Hey Jarvis" in IDLE asks again)
+```
+
+- Why only with the screen on: the watch's wake word chip (Exynos W1000 "VTS" DSP, sound trigger HAL 2.3) can't be
+  used by an app (privileged permissions; its 3 model slots are Bixby's, Google's and a sound detector's), and even
+  Bixby's and Google's wake words are off with the screen off (`support_screen_status` in
+  `/vendor/etc/sound_trigger_info.xml`). Running the model on the CPU around the clock would cost too much battery;
+  during the seconds the screen is on it is cheap, and Samsung's process freezer leaves a foreground service alone.
+- Android only gives a microphone foreground service mic access if it was started while the app was visible, so the
+  open app starts it (`onResume`) and it never restarts itself (`START_NOT_STICKY`); after a reboot a notification
+  asks to open the app once. Its notification's *Turn off* clears the setting.
+- Privacy: as on the phone, audio stays on the watch until the detector fires; the notification shows while it is on.
 
 ## Protocol
 

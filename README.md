@@ -26,7 +26,9 @@ dad") run through the phone too.
   speaker (or your earbuds). The watch can't sign in to a proxy like Authentik itself, so the **phone sets it up**:
   *This phone → Watch → Set up the watch* adds the watch to telerouter as a speaker of its own and hands it its
   token and the proxy's sign-in (never telerouter's admin session), and later renews that sign-in when the watch
-  asks. *Remove* (or signing out on the phone) deletes the watch from telerouter.
+  asks. *Remove* (or signing out on the phone) deletes the watch from telerouter. Optional **"Hey Jarvis" on the
+  watch** (off by default): it listens only while the screen is on, like "Hi Bixby", so raise your wrist and say it.
+  After a restart, open the app once to turn it back on.
 - **No analytics, and no Google SDKs except one**: Google's Wear OS Data Layer (`play-services-wearable`), used only
   for the phone ↔ watch hand-over. Otherwise the app talks only to your telerouter (and your sign-in pages). Speech on the
   phone uses Android's own on-device services; the audio doesn't leave the phone. The device token is

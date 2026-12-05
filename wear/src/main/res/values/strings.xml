@@ -3,4 +3,11 @@
     <string name="app_name">telerouter</string>
     <string name="tile_label">Jarvis</string>
     <string name="tile_description">Talk to Jarvis</string>
+    <string name="wake_channel">Listening for “Hey Jarvis”</string>
+    <string name="wake_channel_description">Shown while the watch listens for “Hey Jarvis” (only while the screen is on).</string>
+    <string name="wake_title">Hey Jarvis is on</string>
+    <string name="wake_text">Listens only while the screen is on</string>
+    <string name="wake_stop">Turn off</string>
+    <string name="wake_after_boot_title">Hey Jarvis is paused</string>
+    <string name="wake_after_boot_text">Open telerouter once to turn it back on</string>
 </resources>

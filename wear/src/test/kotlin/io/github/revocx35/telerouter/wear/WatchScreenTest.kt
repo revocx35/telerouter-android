@@ -4,6 +4,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.revocx35.telerouter.assist.Message
 import io.github.revocx35.telerouter.assist.Phase
@@ -23,8 +24,8 @@ import org.robolectric.annotation.GraphicsMode
 class WatchScreenTest {
     @get:Rule val rule = createComposeRule()
 
-    private fun show(device: String?, s: UiState, hasMic: Boolean = true, a: WatchActions = WatchActions()) =
-        rule.setContent { WatchScreen(device, s, hasMic, true, "telerouter for Wear OS test", a) }
+    private fun show(device: String?, s: UiState, hasMic: Boolean = true, a: WatchActions = WatchActions(), wake: Boolean = false) =
+        rule.setContent { WatchScreen(device, s, hasMic, true, "telerouter for Wear OS test", a, wake) }
 
     @Test fun notSetUpSaysHowToFromThePhone() {
         show(null, UiState())
@@ -63,6 +64,20 @@ class WatchScreenTest {
         rule.onNodeWithText("telerouter needs the microphone").assertExists()
         rule.onNodeWithContentDescription("Talk to Jarvis").performClick()
         assertEquals(1, asks)
+    }
+
+    @Test fun heyJarvisSwitch() {
+        val turned = mutableListOf<Boolean>()
+        show("Galaxy Watch7", UiState(), a = WatchActions(onWakeWord = { turned += it }))
+        rule.onNodeWithText("Screen on only").performScrollTo().assertExists()
+        rule.onNodeWithText("Hey Jarvis").performClick()
+        assertEquals(listOf(true), turned)
+        rule.onRoot().captureRoboImage("build/screenshots/watch_wake_switch.png")
+    }
+
+    @Test fun heyJarvisHiddenWhileBusy() {
+        show("Galaxy Watch7", UiState(Phase.LISTENING), wake = true)
+        rule.onNodeWithText("Hey Jarvis").assertDoesNotExist()
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onRoot() = onNode(androidx.compose.ui.test.isRoot())

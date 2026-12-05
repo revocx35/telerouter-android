@@ -1,5 +1,5 @@
 // Android audio shared by the phone app and the watch app: the shared microphone, the player for telerouter's
-// voice and the app's own chimes (16 kHz mono PCM16).
+// voice, the app's own chimes (16 kHz mono PCM16) and the "Hey Jarvis" detector with its model (assets/wakeword).
 plugins {
     alias(libs.plugins.android.library)
 }
@@ -16,4 +16,5 @@ android {
 
 dependencies {
     api(project(":core"))
+    implementation(project(":microwakeword"))
 }

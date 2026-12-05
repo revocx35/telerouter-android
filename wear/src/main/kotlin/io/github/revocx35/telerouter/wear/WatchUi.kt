@@ -49,15 +49,17 @@ class WatchActions(
     val onStop: () -> Unit = {},
     val onSpoken: (Boolean) -> Unit = {},
     val onMic: () -> Unit = {},
+    val onWakeWord: (Boolean) -> Unit = {},
 )
 
 /** The watch's one screen: the conversation (or how to set the watch up) with the talk/stop button at the bottom edge. */
 @Composable
-fun WatchScreen(device: String?, state: UiState, hasMic: Boolean, spoken: Boolean, version: String, a: WatchActions) {
+fun WatchScreen(device: String?, state: UiState, hasMic: Boolean, spoken: Boolean, version: String, a: WatchActions,
+                wakeWord: Boolean = false) {
     MaterialTheme {
         AppScaffold {
             val list = rememberScalingLazyListState()
-            if (device == null) SetUp(list, version) else Talk(list, state, hasMic, spoken, version, a)
+            if (device == null) SetUp(list, version) else Talk(list, state, hasMic, spoken, wakeWord, version, a)
         }
     }
 }
@@ -81,12 +83,16 @@ private fun SetUp(list: ScalingLazyListState, version: String) {
 }
 
 @Composable
-private fun Talk(list: ScalingLazyListState, s: UiState, hasMic: Boolean, spoken: Boolean, version: String, a: WatchActions) {
+private fun Talk(list: ScalingLazyListState, s: UiState, hasMic: Boolean, spoken: Boolean, wakeWord: Boolean, version: String,
+                 a: WatchActions) {
     val busy = s.phase in listOf(Phase.CONNECTING, Phase.LISTENING, Phase.THINKING, Phase.SPEAKING, Phase.CALL)
     val messages = s.messages.takeLast(MAX_SHOWN)
-    LaunchedEffect(messages.size, s.phase) {
-        // the newest message sits just above the button (index: header + messages)
-        if (messages.isNotEmpty()) list.animateScrollToItem(messages.size)
+    // header, messages, the error, the two switches when idle
+    val items = 1 + messages.size + (if (s.error != null) 1 else 0) + (if (busy) 0 else 2)
+    LaunchedEffect(items, s.phase) {
+        // scrolled to the end: the newest message and the switches sit just above the button (which only shows in
+        // full at the end of the list)
+        list.scrollToItem(items - 1)
     }
     ScreenScaffold(
         scrollState = list,
@@ -119,7 +125,10 @@ private fun Talk(list: ScalingLazyListState, s: UiState, hasMic: Boolean, spoken
                     SwitchButton(checked = spoken, onCheckedChange = a.onSpoken, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Spoken answers") })
                 }
-                item { Text(version, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item {
+                    SwitchButton(checked = wakeWord, onCheckedChange = a.onWakeWord, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Hey Jarvis") }, secondaryLabel = { Text("Screen on only") })
+                }
             }
         }
     }

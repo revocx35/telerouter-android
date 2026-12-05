@@ -9,7 +9,7 @@ import java.nio.channels.FileChannel
 import org.json.JSONObject
 
 /**
- * "Hey Jarvis" on the phone (microWakeWord, the model and approach of Home Assistant's companion app): it only
+ * "Hey Jarvis" on the phone and the watch (microWakeWord, the model and approach of Home Assistant's companion app): it only
  * reads the shared microphone; nothing is sent anywhere until it fires. After a detection it stays quiet for 2 s.
  */
 class WakeWord(private val context: Context, private val onDetected: () -> Unit) {
