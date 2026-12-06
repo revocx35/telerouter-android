@@ -6,6 +6,7 @@ import io.github.revocx35.telerouter.audio.Mic
 import io.github.revocx35.telerouter.microwakeword.MicroWakeWord
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
+import kotlin.concurrent.thread
 import org.json.JSONObject
 
 /**
@@ -45,6 +46,11 @@ class WakeWord(private val context: Context, private val onDetected: () -> Unit)
     @Synchronized
     fun start() {
         if (running) return
+        if (engine != null) {                                // after rest()
+            running = true
+            Mic.add(listener)
+            return
+        }
         val cfg = JSONObject(context.assets.open("wakeword/hey_jarvis.json").bufferedReader().readText())
         val micro = cfg.getJSONObject("micro")
         val buffer = context.assets.openFd("wakeword/" + cfg.getString("model")).use { fd ->
@@ -58,12 +64,41 @@ class WakeWord(private val context: Context, private val onDetected: () -> Unit)
 
     @Synchronized
     fun stop() {
-        if (!running) return
-        running = false
-        Mic.remove(listener)
+        if (running) {
+            running = false
+            Mic.remove(listener)
+        }
         synchronized(lock) {
             engine?.close()
             engine = null
+        }
+    }
+
+    /**
+     * Close the microphone but keep the engine, warmed up: after [start] it hears the wake word at once. A new or
+     * reset engine ignores its first 3 s, too long for a watch that only listens while its screen is on.
+     */
+    @Synchronized
+    fun rest() {
+        if (running) {
+            running = false
+            Mic.remove(listener)
+        }
+        warmUp()
+    }
+
+    /** Get the engine's deaf first 3 s over with, by feeding it silence (far faster than real time). */
+    fun warmUp() {
+        thread(name = "telerouter-warmup") {
+            synchronized(lock) {
+                val e = engine ?: return@synchronized
+                val t = System.nanoTime()
+                e.reset()
+                cooldown = 0
+                val quiet = ShortArray(160)
+                repeat(WARM_UP_CHUNKS) { e.processAudio(quiet) }
+                Log.d(TAG, "warmed up in ${(System.nanoTime() - t) / 1_000_000} ms")
+            }
         }
     }
 
@@ -72,5 +107,8 @@ class WakeWord(private val context: Context, private val onDetected: () -> Unit)
         paused = false
     }
 
-    private companion object { const val TAG = "telerouter.wake" }
+    private companion object {
+        const val TAG = "telerouter.wake"
+        const val WARM_UP_CHUNKS = 320                       // 10 ms each: 3.2 s
+    }
 }

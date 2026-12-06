@@ -1,6 +1,7 @@
 package io.github.revocx35.telerouter.wear
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -38,7 +39,7 @@ class MainActivity : ComponentActivity() {
         wakeAfterMic = false
     }
 
-    /** Only for the "Turn off" button on the listening notification; listening works without it. */
+    /** For opening the app on "Hey Jarvis" and the listening notification's "Turn off"; listening works without it. */
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -70,6 +71,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (!intent.getBooleanExtra(EXTRA_WAKE, false)) talk()     // "Hey Jarvis" already started listening
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        getSystemService(NotificationManager::class.java).cancel(WakeService.SHOW_ID)
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
     }
 
     override fun onResume() {
@@ -115,5 +127,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Opened by "Hey Jarvis": the conversation is already listening. */
         const val EXTRA_WAKE = "io.github.revocx35.telerouter.wear.WAKE"
+        @Volatile var visible = false
+            private set
     }
 }

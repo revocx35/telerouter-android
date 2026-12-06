@@ -60,6 +60,17 @@ class WakeWordDeviceTest {
 
     @Test fun otherSpeechIsNot() = assertEquals(emptyList<Double>(), detections("no_wake.raw"))
 
+    /** The watch: warmed up with silence at screen off (WakeWord.warmUp), then the phrase 0.2 s after the mic opens. */
+    @Test fun warmedUpEngineHearsAtOnce() {
+        val raw = test.assets.open("hey_jarvis.raw").readBytes()                     // the phrase starts at 0.5 s
+        val samples = ShortArray(raw.size / 2).also { ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }
+        engine().use { e ->
+            e.reset()
+            repeat(320) { e.processAudio(ShortArray(160)) }
+            assertTrue((4800 until samples.size - 160 step 160).any { e.processAudio(samples.copyOfRange(it, it + 160)) })
+        }
+    }
+
     @Test fun nothingInTheFirstThreeSeconds() {
         val raw = test.assets.open("hey_jarvis.raw").readBytes()                     // 1 s quiet, then the phrase
         val samples = ShortArray(raw.size / 2).also { ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it) }

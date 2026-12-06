@@ -129,8 +129,8 @@ tap / tile / Home key double press ─▶ MainActivity ─▶ WatchAssistant ─
 ```
 switch "Hey Jarvis" (open app) ─▶ startForegroundService(WakeService, type microphone, ongoing notification)
 SCREEN_ON  ─▶ WakeWord.start(): Mic (16 kHz) ─▶ microWakeWord (same model and engine as the phone, on the CPU)
-SCREEN_OFF ─▶ WakeWord.stop(): microphone closed, the service only waits
-detected   ─▶ buzz ─▶ WatchAssistant.begin() (same Mic: no words lost) ─▶ MainActivity (EXTRA_WAKE)
+SCREEN_OFF ─▶ WakeWord.rest(): microphone closed, engine warmed up with 3.2 s of silence (a fresh one is deaf for 3 s)
+detected   ─▶ buzz ─▶ WatchAssistant.begin() (same Mic: no words lost) ─▶ MainActivity (EXTRA_WAKE) if "Appear on top" is allowed, else a notification
 conversation listening/thinking/speaking ─▶ WakeWord.paused (a second "Hey Jarvis" in IDLE asks again)
 ```
 
@@ -142,6 +142,9 @@ conversation listening/thinking/speaking ─▶ WakeWord.paused (a second "Hey J
 - Android only gives a microphone foreground service mic access if it was started while the app was visible, so the
   open app starts it (`onResume`) and it never restarts itself (`START_NOT_STICKY`); after a reboot a notification
   asks to open the app once. Its notification's *Turn off* clears the setting.
+- `SYSTEM_ALERT_WINDOW` is optional and only used for Android's right to open the app from the background; nothing
+  is drawn over other apps.
+- Measured on a Galaxy Watch7 (Wear OS 6): about 0.1 of one CPU core while the screen is on, next to nothing with it off.
 - Privacy: as on the phone, audio stays on the watch until the detector fires; the notification shows while it is on.
 
 ## Protocol

@@ -15,6 +15,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
 import io.github.revocx35.telerouter.assist.Phase
@@ -35,7 +36,7 @@ import kotlinx.coroutines.launch
  * the screen off too, and only Samsung's and Google's own models run on it). A microphone foreground service:
  * Android only lets an app record in the background that way, and only if it was started while the app was open,
  * so [MainActivity] starts it. While the screen is off (or dimmed to ambient) the microphone is closed and the
- * service only waits for the screen to come on. The detector runs on the watch; nothing is sent until it fires.
+ * service only waits for the screen to come on, with the detector warmed up. The detector runs on the watch; nothing is sent until it fires.
  */
 class WakeService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -82,6 +83,9 @@ class WakeService : Service() {
         if (intent?.action == ACTION_STOP) {
             watchApp.store.wakeWord = false
             stopSelf()
+        } else if (BuildConfig.DEBUG && intent?.action == ACTION_TEST) {
+            // emulator check (silent mic): after adb's own right to open activities from the background has run out
+            android.os.Handler(mainLooper).postDelayed(::onWake, 15_000)
         } else {
             apply()
         }
@@ -101,14 +105,16 @@ class WakeService : Service() {
         if (!inForeground || !app.store.wakeWord || app.store.device.value == null || !app.assistant.hasMic) {
             stopWake(); stopSelf(); return
         }
-        if (screenOn) startWake() else stopWake()
+        if (screenOn) startWake() else wake?.takeIf { it.running }?.rest()
     }
 
     private fun startWake() {
         if (wake?.running == true) return
-        val w = WakeWord(this, ::onWake)
+        val fresh = wake == null
+        val w = wake ?: WakeWord(this, ::onWake)
         try {
             w.start()
+            if (fresh) w.warmUp()
         } catch (e: Exception) {
             Log.e(TAG, "wake word could not start", e)
             return
@@ -123,18 +129,39 @@ class WakeService : Service() {
     }
 
     /** Runs on the mic thread. The conversation starts on the same microphone at once, then the app shows it. */
-    @SuppressLint("WearRecents")    // a service can only start an activity in a new task (MainActivity is singleTask)
     private fun onWake() {
         ContextCompat.getMainExecutor(this).execute {
             if (!watchApp.assistant.begin()) return@execute
             buzz()
-            try {
-                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    .putExtra(MainActivity.EXTRA_WAKE, true))
-            } catch (e: Exception) {
-                Log.w(TAG, "can't show the app: ${e.javaClass.simpleName}")    // the voice conversation still runs
-            }
+            show()
         }
+    }
+
+    /**
+     * Bring the app up. Android silently ignores a background service's startActivity unless the app may "appear on
+     * top" (SYSTEM_ALERT_WINDOW, the owner's choice; nothing is drawn over other apps). Without it a notification
+     * opens the app with a tap (a full-screen intent doesn't open anything while the screen is on), and the
+     * conversation goes on by voice either way.
+     */
+    @SuppressLint("WearRecents")    // a service can only start an activity in a new task (MainActivity is singleTask)
+    private fun show() {
+        if (MainActivity.visible) return
+        val app = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(MainActivity.EXTRA_WAKE, true)
+        if (Settings.canDrawOverlays(this)) {
+            startActivity(app); return
+        }
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(SHOW_CHANNEL, getString(R.string.show_channel), NotificationManager.IMPORTANCE_HIGH)
+            .apply { setSound(null, null); enableVibration(false); setShowBadge(false) })
+        val open = PendingIntent.getActivity(this, 2, app, PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(SHOW_ID, Notification.Builder(this, SHOW_CHANNEL)
+            .setContentTitle(getString(R.string.show_title))
+            .setSmallIcon(R.drawable.ic_mic)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setTimeoutAfter(20_000)
+            .build())
     }
 
     private fun buzz() {
@@ -166,6 +193,9 @@ class WakeService : Service() {
         private const val CHANNEL = "wake_word"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "io.github.revocx35.telerouter.wear.STOP_WAKE_WORD"
+        private const val ACTION_TEST = "io.github.revocx35.telerouter.wear.TEST_WAKE"
+        private const val SHOW_CHANNEL = "wake_show"
+        const val SHOW_ID = 3
         private val BUSY = setOf(Phase.CONNECTING, Phase.LISTENING, Phase.THINKING, Phase.SPEAKING, Phase.CALL)
 
         /** From the open app only (Android refuses a microphone service started from the background). */

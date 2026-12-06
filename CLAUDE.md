@@ -51,7 +51,13 @@ has the phone's package name, so it must never be in a phone release. Install it
   "Hey Jarvis" (wear 0.2.0, off by default) listens **only while the screen is on**: `WakeService` is a microphone
   foreground service that opens the mic on `SCREEN_ON` and closes it on `SCREEN_OFF` (ambient counts as off). It
   can only be started from the open app (`MainActivity.onResume`); `START_NOT_STICKY`, and after a reboot
-  `BootReceiver` only posts a "open the app once" notification.
+  `BootReceiver` only posts a "open the app once" notification. On `SCREEN_OFF` the engine is kept and warmed up
+  (`WakeWord.rest()`): a new one is deaf for 3 s, which made "raise the wrist and say it" impossible.
+- **Opening the watch app from `WakeService`** needs `SYSTEM_ALERT_WINDOW` ("Appear on top", `appops set <pkg>
+  SYSTEM_ALERT_WINDOW allow`), or startActivity is silently ignored. A full-screen intent did not open it with the
+  screen on (Wear OS 5 emulator). Without the permission a notification opens it. Emulator check without a voice:
+  debug build, `adb root`, `am start-foreground-service -n <pkg>.debug/io.github.revocx35.telerouter.wear.WakeService
+  -a io.github.revocx35.telerouter.wear.TEST_WAKE` (fires after 15 s, when adb's own launch right has expired).
   It says `platform: "wearos"` in `hello` and enrollment, so telerouter ranks it as a speaker, not a phone.
 - Network calls never on the main thread (`DeviceLink.ensure` runs on IO): StrictMode crashes the app.
 - Update README, ARCHITECTURE.md and this file with every feature. Commits end with the `Co-Authored-By`

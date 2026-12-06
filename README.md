@@ -28,7 +28,8 @@ dad") run through the phone too.
   token and the proxy's sign-in (never telerouter's admin session), and later renews that sign-in when the watch
   asks. *Remove* (or signing out on the phone) deletes the watch from telerouter. Optional **"Hey Jarvis" on the
   watch** (off by default): it listens only while the screen is on, like "Hi Bixby", so raise your wrist and say it.
-  After a restart, open the app once to turn it back on.
+  After a restart, open the app once to turn it back on. It opens the app by itself if you allow *Appear on top* for
+  telerouter (`adb shell appops set io.github.revocx35.telerouter SYSTEM_ALERT_WINDOW allow`); otherwise by a notification.
 - **No analytics, and no Google SDKs except one**: Google's Wear OS Data Layer (`play-services-wearable`), used only
   for the phone ↔ watch hand-over. Otherwise the app talks only to your telerouter (and your sign-in pages). Speech on the
   phone uses Android's own on-device services; the audio doesn't leave the phone. The device token is

@@ -10,4 +10,6 @@
     <string name="wake_stop">Turn off</string>
     <string name="wake_after_boot_title">Hey Jarvis is paused</string>
     <string name="wake_after_boot_text">Open telerouter once to turn it back on</string>
+    <string name="show_channel">Open on “Hey Jarvis”</string>
+    <string name="show_title">Jarvis is listening</string>
 </resources>
