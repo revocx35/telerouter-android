@@ -11,6 +11,7 @@ import android.util.Log
 import io.github.revocx35.telerouter.assist.AudioIn
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -137,21 +138,26 @@ class Player(usage: Int = AudioAttributes.USAGE_MEDIA) {
 
     fun play(pcm: ByteArray) {
         val g = generation
-        writer.execute { if (g == generation) track.write(pcm, 0, pcm.size) }
+        run { if (g == generation) track.write(pcm, 0, pcm.size) }
     }
 
     /** Drop everything queued (barge-in, a call ended). */
     fun flush() {
         generation++
-        writer.execute {
+        run {
             track.pause(); track.flush(); track.play()
         }
     }
 
     fun release() {
         generation++
-        writer.execute { track.stop(); track.release() }
+        run { track.stop(); track.release() }
         writer.shutdown()
+    }
+
+    /** On the writer thread; nothing once released (audio can still arrive while a conversation ends). */
+    private fun run(block: () -> Unit) {
+        try { writer.execute(block) } catch (_: RejectedExecutionException) {}
     }
 
     companion object {

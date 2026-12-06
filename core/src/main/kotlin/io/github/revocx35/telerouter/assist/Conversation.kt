@@ -403,6 +403,7 @@ class Conversation(
     }
 
     private fun fail(message: String, needsApp: Boolean = false) {
+        if (!active) return                                   // closed while it was still connecting
         mic.detach()
         session?.cancel(); session = null
         stopReading()
@@ -426,18 +427,22 @@ class Conversation(
         linger = scope.launch { delay(LINGER_MS); end() }
     }
 
+    /** What telerouter sent just before the conversation ended still arrives: it must not bring it back to life
+     *  (it would then end, and release the player, a second time). */
+    private fun ifOpen(block: () -> Unit) { scope.launch { if (active) block() } }
+
     private val listener = object : Connection.Listener {
         override fun onEvent(event: Protocol.Event) {
             when (event) {
-                is Protocol.Event.StateChanged -> scope.launch { onServerState(event.state) }
-                is Protocol.Event.Transcript -> scope.launch { onTranscript(event) }
-                is Protocol.Event.Config -> scope.launch {
+                is Protocol.Event.StateChanged -> ifOpen { onServerState(event.state) }
+                is Protocol.Event.Transcript -> ifOpen { onTranscript(event) }
+                is Protocol.Event.Config -> ifOpen {
                     serverTakesText = Protocol.FEATURE_UTTERANCE in event.features
                     onLanguage(event.language)
                     flushPending()
                 }
                 Protocol.Event.Flush -> if (serverAudio) out.flush()
-                is Protocol.Event.StandDown -> scope.launch { standDown() }
+                is Protocol.Event.StandDown -> ifOpen { standDown() }
                 else -> {}
             }
         }
@@ -450,7 +455,7 @@ class Conversation(
         override fun onClosed(error: TelerouterError?) {
             if (!connected) return
             connected = false
-            scope.launch { if (error != null) fail(error.message ?: "the connection was lost", error.unauthorized) else end() }
+            ifOpen { if (error != null) fail(error.message ?: "the connection was lost", error.unauthorized) else end() }
         }
     }
 

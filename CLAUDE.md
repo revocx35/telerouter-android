@@ -53,6 +53,9 @@ has the phone's package name, so it must never be in a phone release. Install it
   can only be started from the open app (`MainActivity.onResume`); `START_NOT_STICKY`, and after a reboot
   `BootReceiver` only posts a "open the app once" notification. On `SCREEN_OFF` the engine is kept and warmed up
   (`WakeWord.rest()`): a new one is deaf for 3 s, which made "raise the wrist and say it" impossible.
+- **Late server messages revived an ended conversation** (crash on the real watch: `Player.release` twice):
+  `Conversation` handles events only while open (`ifOpen`), and `Player` ignores calls after `release`.
+- **Phone and watch both hear "Hey Jarvis"**: telerouter's *Who answers* decides, phones first by default.
 - **Opening the watch app from `WakeService`** needs `SYSTEM_ALERT_WINDOW` ("Appear on top", `appops set <pkg>
   SYSTEM_ALERT_WINDOW allow`), or startActivity is silently ignored. A full-screen intent did not open it with the
   screen on (Wear OS 5 emulator). Without the permission a notification opens it. Emulator check without a voice:

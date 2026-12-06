@@ -112,6 +112,21 @@ class ConversationTest {
         assertEquals(Phase.LISTENING, c.state.value.phase)
     }
 
+    @Test fun lateMessagesDontReviveAnEndedConversation() {
+        val c = conversation()
+        c.start(); scope.runCurrent()
+        val t = transport!!
+        t.server(State.LISTENING)
+        t.l.onEvent(Event.StateChanged(State.IDLE))               // queued when the user swipes the app away
+        c.end()
+        t.server(State.LISTENING); t.server(State.IDLE)
+        t.event(Event.Transcript(false, "Late."))
+        scope.advanceTimeBy(Conversation.LINGER_MS + 1)
+        assertEquals(Phase.ENDED, c.state.value.phase)
+        assertEquals(1, out.events.count { it == "release" })     // twice crashed the watch app (RejectedExecutionException)
+        assertEquals(1, ended)
+    }
+
     @Test fun micIsOnlySentWhileTelerouterListensAndTheSheetFollowsTheServer() {
         val c = conversation()
         c.start(); scope.runCurrent()
