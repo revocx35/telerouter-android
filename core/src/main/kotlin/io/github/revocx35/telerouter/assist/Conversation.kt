@@ -19,6 +19,7 @@ interface Transport {
     fun talk(): Boolean
     fun cancel(): Boolean
     fun utterance(text: String): Boolean
+    fun answer(id: String, token: String, yes: Boolean): Boolean = false
     /** The phone started listening itself on the open connection (telerouter 0.16.1+; older ones ignore it). */
     fun wake(): Boolean
     fun sendAudio(pcm: ByteArray): Boolean
@@ -72,7 +73,11 @@ data class Message(val fromUser: Boolean, val text: String)
 
 enum class Phase { CONNECTING, LISTENING, THINKING, SPEAKING, CALL, IDLE, ERROR, ENDED }
 
+// Identity binds a tap to the exact prompt rendered, even when a server replaces the same id.
+class Prompt(val id: String, val question: String, val agent: Boolean, val expiresAt: Long)
+
 data class UiState(
+
     val phase: Phase = Phase.ENDED,
     val messages: List<Message> = emptyList(),
     val error: String? = null,
@@ -80,6 +85,9 @@ data class UiState(
     val needsApp: Boolean = false,
     /** What the phone's recogniser has understood so far, while the person speaks. */
     val partial: String? = null,
+    val activity: Map<String, Protocol.Event.Activity> = emptyMap(),
+    val prompts: List<Prompt> = emptyList(),
+    val answered: Set<String> = emptySet(),
 )
 
 /**
@@ -111,10 +119,57 @@ class Conversation(
     private val voice: Voice? = null,
     /** The language for [recognizer] (telerouter's, remembered from the last connection). */
     private val language: () -> String = { "" },
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val onLanguage: (String) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
+
+    private class Pending(val prompt: Prompt, val token: String, val timer: Job)
+    private val pending = linkedMapOf<String, Pending>()
+
+    private fun request(e: Protocol.Event.Approval, received: Long) {
+        val expires = received + e.ttlMs
+        val remaining = expires - now()
+        if (remaining <= 0 || expires < received) return
+        val old = pending[e.id]
+        if (old?.token == e.token && old.prompt.question == e.question && old.prompt.agent == e.agent) return
+        old?.timer?.cancel()
+        val prompt = Prompt(e.id, e.question, e.agent, expires)
+        val timer = scope.launch {
+            delay(remaining)
+            if (pending[e.id]?.prompt === prompt) resolve(e.id)
+        }
+        pending[e.id] = Pending(prompt, e.token, timer)
+        linger?.cancel()
+        _state.update { it.copy(prompts = pending.values.map { p -> p.prompt }, answered = it.answered - e.id) }
+    }
+
+    fun answer(prompt: Prompt, yes: Boolean) {
+        val p = pending[prompt.id] ?: return
+        if (!connected || p.prompt !== prompt || prompt.id in state.value.answered) return
+        if (now() >= prompt.expiresAt) return resolve(prompt.id)
+        if (transport?.answer(prompt.id, p.token, yes) == true) {
+            _state.update { it.copy(answered = it.answered + prompt.id) }
+        } else fail("Couldn’t send your answer.")
+    }
+
+    private fun resolve(id: String) {
+        val removed = pending.remove(id) ?: return
+        removed.timer.cancel()
+        _state.update { it.copy(prompts = it.prompts - removed.prompt, answered = it.answered - id) }
+        resumeIdle()
+    }
+
+    private fun resumeIdle() {
+        if (state.value.phase == Phase.IDLE && pending.isEmpty() && state.value.activity.isEmpty()) quiet()
+    }
+
+    private fun clearEvents() {
+        pending.values.forEach { it.timer.cancel() }
+        pending.clear()
+        _state.update { it.copy(prompts = emptyList(), answered = emptySet(), activity = emptyMap()) }
+    }
 
     private var transport: Transport? = null
     /** Audio kept for telerouter: while connecting, or while the phone's recogniser listens (its fallback). */
@@ -154,6 +209,7 @@ class Conversation(
 
     /** Wake word / gesture / tap: start listening (a new connection, or the open one). */
     fun start() {
+        if (pending.isNotEmpty()) return
         linger?.cancel()
         val st = _state.value
         if (st.phase in listOf(Phase.LISTENING, Phase.CONNECTING, Phase.THINKING)) return
@@ -344,6 +400,7 @@ class Conversation(
     /** "Hey Jarvis" while this conversation is open: ask again when it waits, interrupt the answer when it
      *  speaks (the server cancels the turn first; listening starts once it is idle). */
     fun wake() {
+        if (pending.isNotEmpty()) return
         when (_state.value.phase) {
             Phase.IDLE, Phase.ERROR, Phase.ENDED -> start()
             Phase.SPEAKING -> {
@@ -384,6 +441,7 @@ class Conversation(
         mic.detach()
         sendMic = false
         connected = false
+        clearEvents()
         transport?.close()
         transport = null
         if (_state.value.phase != Phase.ENDED) {
@@ -409,6 +467,7 @@ class Conversation(
         stopReading()
         pendingText = null; pendingAudio = false
         connected = false
+        clearEvents()
         transport?.close()
         transport = null
         out.chime(false)
@@ -424,7 +483,7 @@ class Conversation(
         mic.detach()
         _state.update { it.copy(phase = Phase.IDLE) }
         linger?.cancel()
-        linger = scope.launch { delay(LINGER_MS); end() }
+        if (pending.isEmpty() && state.value.activity.isEmpty()) linger = scope.launch { delay(LINGER_MS); end() }
     }
 
     /** What telerouter sent just before the conversation ended still arrives: it must not bring it back to life
@@ -433,7 +492,17 @@ class Conversation(
 
     private val listener = object : Connection.Listener {
         override fun onEvent(event: Protocol.Event) {
+            val received = now()
             when (event) {
+                is Protocol.Event.Approval -> ifOpen { if (transport != null) request(event, received) }
+                is Protocol.Event.ApprovalDone -> ifOpen { resolve(event.id) }
+                is Protocol.Event.Activity -> ifOpen {
+                    if (transport == null) return@ifOpen
+                    linger?.cancel()
+                    _state.update { it.copy(activity = if (event.done) it.activity - event.id
+                        else it.activity + (event.id to event)) }
+                    resumeIdle()
+                }
                 is Protocol.Event.StateChanged -> ifOpen { onServerState(event.state) }
                 is Protocol.Event.Transcript -> ifOpen { onTranscript(event) }
                 is Protocol.Event.Config -> ifOpen {
@@ -500,7 +569,7 @@ class Conversation(
     }
 
     private fun onServerState(s: State) {
-        val before = server
+        val alreadyIdle = server == State.IDLE && state.value.phase == Phase.IDLE
         server = s
         if (s != State.LISTENING) audioTurn = false
         sendMic = s == State.CALL || s == State.RINGING || (s == State.LISTENING && (audioTurn || !onDevice))
@@ -519,6 +588,7 @@ class Conversation(
             State.IDLE -> Phase.IDLE
             State.OTHER -> _state.value.phase
         }
+        if (alreadyIdle && s == State.IDLE && !restartWhenIdle && pendingText == null && !pendingAudio) return
         if (!busyHere || phase == Phase.CALL) _state.update { it.copy(phase = phase) }
         linger?.cancel()
         if (pendingText != null || pendingAudio) {
@@ -539,11 +609,7 @@ class Conversation(
             scope.launch { start() }                          // the interrupted turn is over: listen now
             return
         }
-        if (s == State.IDLE && before != State.IDLE) {
-            if (busyHere) return
-            mic.detach()
-            linger = scope.launch { delay(LINGER_MS); end() }
-        }
+        if (s == State.IDLE) quiet()
     }
 
     companion object {

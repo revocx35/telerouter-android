@@ -196,6 +196,10 @@ class ProxiedServerTest {
         assertEquals("""{"type":"pong"}""", fromPhone.poll(5, TimeUnit.SECONDS))
         assertEquals(Protocol.Event.Transcript(false, "Hi"), events.poll(5, TimeUnit.SECONDS))
         assertEquals(listOf<Byte>(1, 2, 3, 4), events.poll(5, TimeUnit.SECONDS))
+        assertTrue(hello.contains(""""agent_events":true"""))
+        assertTrue(conn.answer("a", "example", false))
+        assertEquals("""{"type":"approval_answer","id":"a","token":"example","answer":"no"}""",
+            fromPhone.poll(5, TimeUnit.SECONDS))
         assertTrue(conn.talk())
         assertEquals(Protocol.talk(), fromPhone.poll(5, TimeUnit.SECONDS))
         assertTrue(conn.sendAudio(ByteArray(640) { 7 }))
@@ -224,5 +228,25 @@ class ProxiedServerTest {
         } catch (e: TelerouterError) {
             assertTrue(e.unauthorized && !e.signIn)
         }
+    }
+
+    @Test fun phoneAgentEvents() {
+        val hello = Protocol.hello("test", false)
+        assertTrue(hello.contains(""""agent_events":true"""))
+        assertFalse(hello.contains("display"))
+        assertFalse(Protocol.hello("test", false, platform = Protocol.PLATFORM_WATCH).contains("agent_events"))
+        val fields = """"type":"approval","id":"a","question":"Continue?","token":"example","expires_in":2.5"""
+        val call = Protocol.parse("{$fields}") as Protocol.Event.Approval
+        assertFalse(call.agent)
+        assertEquals(2500L, call.ttlMs)
+        assertFalse(call.toString().contains("example"))
+        assertTrue((Protocol.parse("""{$fields,"kind":"agent"}""") as Protocol.Event.Approval).agent)
+        assertNull(Protocol.parse("""{$fields,"kind":"unknown"}"""))
+        assertNull(Protocol.parse("""{"type":"approval","id":"a"}"""))
+        assertEquals(Protocol.Event.ApprovalDone("a"), Protocol.parse("""{"type":"approval_done","id":"a"}"""))
+        assertEquals(Protocol.Event.Activity("b", "Read", "Notes", false),
+            Protocol.parse("""{"type":"activity","id":"b","label":"Read","text":"Notes","done":false}"""))
+        assertEquals("""{"type":"approval_answer","id":"a","token":"example","answer":"yes"}""",
+            Protocol.approvalAnswer("a", "example", true))
     }
 }

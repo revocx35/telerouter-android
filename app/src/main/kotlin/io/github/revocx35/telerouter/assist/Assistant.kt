@@ -96,6 +96,7 @@ class Assistant(private val context: Context, private val store: Store) {
             out = out,
             scope = scope,
             io = Dispatchers.IO,
+            now = android.os.SystemClock::elapsedRealtime,
             onEnded = ::ended,
             recognizer = if (onPhone) DeviceRecognizer(context) else null,       // onPhone implies API 33+
             voice = if (onPhone && spoken) DeviceVoice(context, language) else null,
@@ -151,6 +152,7 @@ private class ConnectionTransport(private val c: Connection, private val store: 
     override fun talk() = c.talk()
     override fun cancel() = c.cancel()
     override fun utterance(text: String) = c.utterance(text)
+    override fun answer(id: String, token: String, yes: Boolean) = c.answer(id, token, yes)
     override fun wake() = c.wake()
     override fun sendAudio(pcm: ByteArray) = c.sendAudio(pcm)
     override fun close() = c.close()

@@ -41,6 +41,8 @@ has the phone's package name, so it must never be in a phone release. Install it
   glue goes in `Assistant`; the phone's speech services in `DeviceSpeech` behind the `Recognizer`/`Voice` interfaces.
 - Speech on the phone (0.3) must always be able to fall back to Whisper with the same audio (recogniser failure,
   older telerouter): keep the audio while the recogniser listens.
+- Only the phone subscribes to `agent_events`. Keep tokens out of UI state. An approval answer requires
+  an unlocked tap on the current unexpired prompt. Never answer on unlock, timeout, dismissal or wake.
 - New screen: a Robolectric screenshot test (light/dark, phone width).
 - Dashboard features belong in telerouter's web UI, not here: the app shows it. Only what a page can't do is
   native (assistant, wake word, sheet, audio/screen settings). Links from the UI into the app: `telerouter-app://`.

@@ -21,6 +21,9 @@ dad") run through the phone too.
   telerouter, Whisper hears the same audio as before. The network recogniser is never used.
 - **Assistant settings** ("This phone"): speech on the phone or on telerouter; spoken answers or text only;
   turn the screen on for "Hey Jarvis" and show the conversation over the lock screen (it stays locked).
+- **Live Jarvis overlay** (phone 0.5.0) shows what the agent is doing as it works. When a compatible server
+  asks for permission, review the question and tap **Yes** or **No** before the countdown ends. On a locked
+  phone, tap **Unlock to review** first. Unlocking, closing the sheet and letting the request expire send no answer.
 - **On your watch** (Wear OS, e.g. Galaxy Watch7): open telerouter on the watch, its tile, or put it on the
   Home key's double press, and it listens at once; Jarvis answers as text and in telerouter's voice on the watch's
   speaker (or your earbuds). The watch can't sign in to a proxy like Authentik itself, so the **phone sets it up**:

@@ -142,4 +142,35 @@ class ScreensTest {
         sheet("sheet-sign-in", UiState(Phase.ERROR, error = "Sign in to telerouter again: open the telerouter app.", needsApp = true))
         compose.onNodeWithText("Open telerouter").assertExists()
     }
+
+    @Test fun sheetActivity() {
+        val activity = io.github.revocx35.telerouter.core.Protocol.Event.Activity("1", "Calendar", "Checking availability…", false)
+        sheet("sheet-activity", UiState(Phase.THINKING, listOf(Message(true, "When am I free?")), activity = mapOf("1" to activity)), true)
+        compose.onNodeWithText(activity.text).assertExists()
+    }
+
+    @Test fun sheetApproval() {
+        val prompt = io.github.revocx35.telerouter.assist.Prompt("1", "Move the meeting to Friday?", true,
+            android.os.SystemClock.elapsedRealtime() + 30000)
+        val answers = mutableListOf<Boolean>()
+        shot("sheet-approval") {
+            AssistSheet(UiState(Phase.IDLE, prompts = listOf(prompt)), "Jarvis", {}, {}, {},
+                onAnswer = { _, yes -> answers += yes })
+        }
+        assertTrue(answers.isEmpty())
+        compose.onNodeWithText("Yes").performClick()
+        assertEquals(listOf(true), answers)
+    }
+
+    @Test fun sheetLocked() {
+        val prompt = io.github.revocx35.telerouter.assist.Prompt("1", "Call Alex?", false,
+            android.os.SystemClock.elapsedRealtime() + 30000)
+        shot("sheet-locked", true) {
+            AssistSheet(UiState(Phase.IDLE, prompts = listOf(prompt)), "Jarvis", {}, {}, {}, locked = true)
+        }
+        compose.onNodeWithText(prompt.question).assertDoesNotExist()
+        compose.onNodeWithText("Yes").assertDoesNotExist()
+        compose.onNodeWithText("No").assertDoesNotExist()
+        compose.onNodeWithText("Unlock to review").assertExists()
+    }
 }

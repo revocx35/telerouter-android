@@ -162,6 +162,16 @@ on the device, which is how an agent that is still working on an answer knows th
 phones them (`list_speakers.assistant_open`) instead of talking into a gone speaker. A close for any other
 reason (network, server restart) sends nothing, so the server can tell the two apart.
 
+### Live activity and approvals (phone 0.5.0)
+
+The phone advertises `agent_events: true` in the speaker hello. The watch omits it. Each `activity` replaces
+the label and text for its id, and `done: true` clears that id. An `approval` supplies a question, token,
+id and lifetime in seconds. Missing kind means a call. The phone also accepts agent requests.
+`Conversation` holds the socket open across idle states until activity ends and requests expire or receive
+`approval_done`. A tap sends one `approval_answer` with the matching id, token and yes/no value. Tokens
+stay in memory outside UI state. Prompt identity and elapsed time guard against replacement and stale taps.
+The secure sheet hides activity and approval details behind keyguard and checks lock state again at the tap.
+
 ## Security
 
 - One address with a publicly trusted certificate: system CAs only (`network_security_config`: no user CAs, no

@@ -30,6 +30,10 @@ class ConversationTest {
         override fun talk(): Boolean { sent += "talk"; return true }
         override fun cancel(): Boolean { sent += "cancel"; return true }
         override fun utterance(text: String): Boolean { sent += "say:$text"; return true }
+        override fun answer(id: String, token: String, yes: Boolean): Boolean {
+            sent += Protocol.approvalAnswer(id, token, yes)
+            return true
+        }
         override fun wake(): Boolean { sent += "wake"; return true }
         override fun sendAudio(pcm: ByteArray): Boolean { sent += pcm.size; return true }
         override fun close() { closed = true }
@@ -93,7 +97,7 @@ class ConversationTest {
     private fun conversation(fail: TelerouterError? = null, onPhone: Boolean = false, speaks: Boolean = true,
                              features: Set<String> = setOf("utterance")) = Conversation(
         transportFactory = { l -> FakeTransport(l, fail, { scope.runCurrent() }, features).also { transport = it } },
-        mic = mic, out = out, scope = scope, io = dispatcher, onEnded = { ended++ },
+        mic = mic, out = out, scope = scope, io = dispatcher, now = { scope.testScheduler.currentTime }, onEnded = { ended++ },
         recognizer = if (onPhone) rec else null, voice = if (onPhone && speaks) voice else null,
     )
 
@@ -498,5 +502,57 @@ class ConversationTest {
         assertEquals(0, rec.finishes)
         scope.advanceTimeBy(2)
         assertEquals(1, rec.finishes)
+    }
+
+    @Test fun activityAndApprovalsHoldIdleUntilAllResolve() {
+        val c = conversation()
+        c.start(); scope.runCurrent()
+        val t = transport!!
+        t.server(State.THINKING)
+        t.server(State.IDLE)
+        t.event(Event.Activity("a", "Search", "Starting", false))
+        t.event(Event.Activity("b", "Read", "Reading", false))
+        t.event(Event.Activity("a", "Search", "Ready", false))
+        t.event(Event.Activity("b", "", "", true))
+        assertEquals("Ready", c.state.value.activity.values.single().text)
+        scope.advanceTimeBy(9000)
+        assertTrue(c.active)
+        t.event(Event.Approval("x", "Proceed?", "first", 30000, true))
+        t.event(Event.Activity("a", "", "", true))
+        t.server(State.IDLE)
+        scope.advanceTimeBy(9000)
+        c.wake()
+        c.start()
+        val old = c.state.value.prompts.single()
+        t.event(Event.Approval("x", "Call?", "second", 30000, false))
+        c.answer(old, true)
+        assertEquals(listOf("talk"), t.sent)
+        val current = c.state.value.prompts.single()
+        c.answer(current, false)
+        c.answer(current, true)
+        assertEquals(listOf("talk", Protocol.approvalAnswer("x", "second", false)), t.sent)
+        scope.advanceTimeBy(9000)
+        assertTrue(c.active)
+        t.event(Event.ApprovalDone("x"))
+        assertTrue(c.state.value.prompts.isEmpty())
+        scope.advanceTimeBy(9000)
+        assertTrue(t.closed)
+    }
+
+    @Test fun timeoutAndRemoteCompletionNeverAnswer() {
+        val c = conversation()
+        c.start(); scope.runCurrent()
+        val t = transport!!
+        t.server(State.IDLE)
+        t.event(Event.Approval("x", "Proceed?", "first", 1000, true))
+        t.event(Event.Approval("y", "Call?", "second", 2000, false))
+        val prompts = c.state.value.prompts
+        t.event(Event.ApprovalDone("y"))
+        scope.advanceTimeBy(1000)
+        prompts.forEach { c.answer(it, true) }
+        assertTrue(c.state.value.prompts.isEmpty())
+        assertEquals(listOf("talk"), t.sent)
+        scope.advanceTimeBy(9000)
+        assertTrue(t.closed)
     }
 }

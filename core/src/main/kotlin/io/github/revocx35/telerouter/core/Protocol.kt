@@ -1,6 +1,8 @@
 package io.github.revocx35.telerouter.core
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonObject
@@ -28,6 +30,9 @@ object Protocol {
 
     sealed interface Event {
         data class StateChanged(val state: State) : Event
+        data class Activity(val id: String, val label: String, val text: String, val done: Boolean) : Event
+        class Approval(val id: String, val question: String, val token: String, val ttlMs: Long, val agent: Boolean) : Event
+        data class ApprovalDone(val id: String) : Event
         data object Flush : Event
         data object Ping : Event
         /** [features] contains "utterance" when the server takes speech recognised on the phone (telerouter 0.16+);
@@ -48,8 +53,23 @@ object Protocol {
         } catch (e: Exception) {
             return null
         }
-        fun str(k: String) = o[k]?.jsonPrimitive?.contentOrNull
+        fun str(k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        fun required(k: String) = str(k)?.takeIf { it.isNotBlank() }
+        fun literal(k: String) = (o[k] as? JsonPrimitive)?.takeUnless { it.isString }
         return when (str("type")) {
+            "activity" -> {
+                val done = literal("done")?.booleanOrNull ?: return null
+                Event.Activity(required("id") ?: return null, str("label") ?: if (done) "" else return null,
+                    str("text") ?: if (done) "" else return null, done)
+            }
+            "approval" -> {
+                if ("kind" in o && str("kind") !in listOf("agent", "call")) return null
+                val seconds = literal("expires_in")?.doubleOrNull ?: return null
+                if (!seconds.isFinite() || seconds < 0.001) return null
+                Event.Approval(required("id") ?: return null, required("question") ?: return null,
+                    required("token") ?: return null, (seconds * 1000).toLong(), str("kind") == "agent")
+            }
+            "approval_done" -> Event.ApprovalDone(required("id") ?: return null)
             "state" -> Event.StateChanged(State.of(str("state")))
             "flush" -> Event.Flush
             "ping" -> Event.Ping
@@ -71,6 +91,7 @@ object Protocol {
               platform: String = PLATFORM_PHONE): String = buildJsonObject {
         put("type", "hello"); put("version", version); put("platform", platform)
         put("aec", aec); put("transcript", true); put("speech", speech)
+        if (platform == PLATFORM_PHONE) put("agent_events", true)
         if (deviceStt) put("stt", "device")
     }.toString()
 
@@ -101,6 +122,10 @@ object Protocol {
      */
     fun assistant(open: Boolean): String = buildJsonObject {
         put("type", "assistant"); put("open", open)
+    }.toString()
+
+    fun approvalAnswer(id: String, token: String, yes: Boolean) = buildJsonObject {
+        put("type", "approval_answer"); put("id", id); put("token", token); put("answer", if (yes) "yes" else "no")
     }.toString()
 
     fun cancel(): String = buildJsonObject { put("type", "button"); put("action", "cancel") }.toString()
