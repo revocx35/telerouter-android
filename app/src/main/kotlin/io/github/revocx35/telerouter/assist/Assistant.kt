@@ -12,11 +12,13 @@ import io.github.revocx35.telerouter.BuildConfig
 import io.github.revocx35.telerouter.audio.Chime
 import io.github.revocx35.telerouter.audio.MicIn
 import io.github.revocx35.telerouter.audio.Player
+import io.github.revocx35.telerouter.core.CallContact
 import io.github.revocx35.telerouter.core.Connection
 import io.github.revocx35.telerouter.core.Protocol
 import io.github.revocx35.telerouter.core.ServerConfig
 import io.github.revocx35.telerouter.core.TelerouterError
 import io.github.revocx35.telerouter.data.Net
+import io.github.revocx35.telerouter.data.PhoneCalls
 import io.github.revocx35.telerouter.data.Store
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +110,7 @@ class Assistant(private val context: Context, private val store: Store) {
                     checkSpeech()
                 }
             },
+            dialer = PhoneCalls(context, store),
         )
         _current.value = conv
         // the wake word counts while the conversation waits (after an answer, an error) or speaks (to interrupt)
@@ -153,6 +156,8 @@ private class ConnectionTransport(private val c: Connection, private val store: 
     override fun cancel() = c.cancel()
     override fun utterance(text: String) = c.utterance(text)
     override fun answer(id: String, token: String, yes: Boolean) = c.answer(id, token, yes)
+    override fun phoneContacts(contacts: List<CallContact>) = c.phoneContacts(contacts)
+    override fun callResult(id: String, error: String?) = c.callResult(id, error)
     override fun wake() = c.wake()
     override fun sendAudio(pcm: ByteArray) = c.sendAudio(pcm)
     override fun close() = c.close()

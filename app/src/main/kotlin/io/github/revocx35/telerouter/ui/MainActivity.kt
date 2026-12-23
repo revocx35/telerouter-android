@@ -41,11 +41,14 @@ import io.github.revocx35.telerouter.app
 import io.github.revocx35.telerouter.assist.AssistActivity
 import io.github.revocx35.telerouter.assist.AssistService
 import io.github.revocx35.telerouter.assist.onDeviceRecognition
+import io.github.revocx35.telerouter.core.CallContact
 import io.github.revocx35.telerouter.core.ServerUrl
 import io.github.revocx35.telerouter.core.Trust
 import io.github.revocx35.telerouter.data.DeviceLink
 import io.github.revocx35.telerouter.data.Net
+import io.github.revocx35.telerouter.data.PhoneCalls
 import io.github.revocx35.telerouter.data.WatchLink
+import io.github.revocx35.telerouter.data.readPicked
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -68,6 +71,23 @@ class MainActivity : ComponentActivity() {
     private var adding = false
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
+    private val askCalls = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        // refused for good: Android no longer asks, so show where to allow it
+        if (!ok && !shouldShowRequestPermissionRationale(Manifest.permission.CALL_PHONE)) startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+        refresh()
+    }
+    private val pickContact = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val uri = r.data?.data ?: return@registerForActivityResult
+        lifecycleScope.launch {
+            val c = withContext(Dispatchers.IO) { readPicked(applicationContext, uri) }
+            phone = when {
+                c == null -> phone.copy(callMessage = "That isn't a phone number Jarvis can call.")
+                app.store.callContacts.any { it.number == c.number } -> phone.copy(callMessage = "That number is already in the list.")
+                else -> phone.copy(callEdit = c, callMessage = null)
+            }
+        }
+    }
     private val askForWake = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r[Manifest.permission.RECORD_AUDIO] == true) setWake(true) else refresh()
     }
@@ -217,6 +237,7 @@ class MainActivity : ComponentActivity() {
             wakeWord = s.wakeWord, spokenAnswers = s.spokenAnswers, wakeScreen = s.wakeScreen,
             deviceSpeech = s.deviceSpeech, deviceSpeechAvailable = onDeviceRecognition(this), speechPackReady = s.speechPack.isNotEmpty(),
             hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+            callContacts = s.callContacts, callsAllowed = PhoneCalls(this, s).allowed,
             watchAdded = s.watchName)
         lifecycleScope.launch {
             watchNode = watch.find()
@@ -263,9 +284,34 @@ class MainActivity : ComponentActivity() {
         onConfirmSignOut = { phone = phone.copy(confirmSignOut = it) },
         onSignOut = { signOut(everything = false) },
         onChangeServer = { signOut(everything = true) },
+        onAllowCalls = { askCalls.launch(Manifest.permission.CALL_PHONE) },
+        onAddContact = ::pickCallContact,
+        onEditContact = { phone = phone.copy(callEdit = it) },
+        onSaveContact = ::saveCallContact,
+        onRemoveContact = { c -> app.store.callContacts = app.store.callContacts.filter { it.id != c.id }; refresh() },
         onWatchSetUp = ::setUpWatch,
         onWatchRemove = ::removeWatch,
     )
+
+    /** Android's own picker: the app gets the one number tapped there, not the address book. */
+    private fun pickCallContact() {
+        phone = phone.copy(callMessage = null)
+        try {
+            pickContact.launch(Intent(Intent.ACTION_PICK).setType(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE))
+        } catch (e: android.content.ActivityNotFoundException) {
+            phone = phone.copy(callMessage = "This phone has no contacts app to pick from.")
+        }
+    }
+
+    private fun saveCallContact(c: CallContact) {
+        val name = CallContact.cleanName(c.name)
+        if (name.isEmpty()) return
+        val list = app.store.callContacts
+        val saved = c.copy(name = name)
+        app.store.callContacts = if (list.any { it.id == c.id }) list.map { if (it.id == c.id) saved else it } else list + saved
+        phone = phone.copy(callEdit = null)
+        refresh()
+    }
 
     private fun openAssistantSettings() {
         for (i in listOf(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS), Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))) {

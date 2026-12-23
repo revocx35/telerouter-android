@@ -32,6 +32,8 @@ object Protocol {
         data class StateChanged(val state: State) : Event
         data class Activity(val id: String, val label: String, val text: String, val done: Boolean) : Event
         class Approval(val id: String, val question: String, val token: String, val ttlMs: Long, val agent: Boolean) : Event
+        /** Call [contact] (an id from this phone's own list) from the phone's SIM (telerouter 0.42). */
+        data class PlaceCall(val id: String, val contact: String) : Event
         data class ApprovalDone(val id: String) : Event
         data object Flush : Event
         data object Ping : Event
@@ -69,6 +71,7 @@ object Protocol {
                 Event.Approval(required("id") ?: return null, required("question") ?: return null,
                     required("token") ?: return null, (seconds * 1000).toLong(), str("kind") == "agent")
             }
+            "place_call" -> Event.PlaceCall(required("id") ?: return null, required("contact") ?: return null)
             "approval_done" -> Event.ApprovalDone(required("id") ?: return null)
             "state" -> Event.StateChanged(State.of(str("state")))
             "flush" -> Event.Flush
@@ -109,6 +112,22 @@ object Protocol {
     const val PLATFORM_PHONE = "android"
     const val PLATFORM_WATCH = "wearos"
     const val FEATURE_UTTERANCE = "utterance"
+    const val FEATURE_PHONE_CALLS = "phone_calls"
+
+    /** Who this phone may call from its SIM: names only, the numbers stay here. Only for a telerouter with
+     *  [FEATURE_PHONE_CALLS] (older ones close the connection on a message this long). */
+    fun phoneContacts(contacts: List<CallContact>): String = buildJsonObject {
+        put("type", "phone_contacts")
+        put("contacts", JsonArray(contacts.take(CallContact.MAX).map { c -> buildJsonObject {
+            put("id", c.id); put("name", c.name); put("number_type", c.numberType)
+        } }))
+    }.toString()
+
+    /** Answers a [Event.PlaceCall]: [error] null = the phone is dialling. */
+    fun callResult(id: String, error: String?): String = buildJsonObject {
+        put("type", "call_result"); put("id", id); put("ok", error == null)
+        if (error != null) put("error", error.take(200))
+    }.toString()
 
     /** Start a turn. cue=false: the phone played its own start sound, so the server listens at once. */
     fun talk(cue: Boolean = false): String = buildJsonObject {

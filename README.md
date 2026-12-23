@@ -24,6 +24,10 @@ dad") run through the phone too.
 - **Live Jarvis overlay** (phone 0.5.0) shows what the agent is doing as it works. When a compatible server
   asks for permission, review the question and tap **Yes** or **No** before the countdown ends. On a locked
   phone, tap **Unlock to review** first. Unlocking, closing the sheet and letting the request expire send no answer.
+- **Calls from your own SIM** (phone 0.6.0, needs telerouter 0.42): "Hey Jarvis, call dad" makes a normal call with the
+  phone's own phone app. *This phone → Phone calls*: allow phone calls, then add the people Jarvis may call and what
+  you call them. Jarvis sees only those names (numbers and the rest of your contacts stay on the phone), only while you talk
+  from the phone, and asks for your yes first. "Call dad on WhatsApp" still goes through wa2sip.
 - **On your watch** (Wear OS, e.g. Galaxy Watch7): open telerouter on the watch, its tile, or put it on the
   Home key's double press, and it listens at once; Jarvis answers as text and in telerouter's voice on the watch's
   speaker (or your earbuds). The watch can't sign in to a proxy like Authentik itself, so the **phone sets it up**:

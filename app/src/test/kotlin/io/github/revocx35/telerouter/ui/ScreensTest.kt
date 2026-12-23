@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -109,6 +110,37 @@ class ScreensTest {
         compose.onNodeWithText("Remove").performClick()
         assertEquals(1, removed)
         compose.onRoot().captureRoboImage("build/screenshots/phone-watch-added.png")
+    }
+
+    private val dad = io.github.revocx35.telerouter.core.CallContact("p1", "Dad", "mobile", "+1 555 0100")
+
+    @Test fun phoneCalls() {
+        val did = mutableListOf<String>()
+        compose.setContent {
+            TelerouterTheme(dark = true) {
+                PhoneScreen(PhoneState(base, device = "Zfold7", hasMic = true, isAssistant = true,
+                    callContacts = listOf(dad, dad.copy(id = "p2", name = "A friend with a rather long name", numberType = "home"))),
+                    PhoneActions(onAllowCalls = { did += "allow" }, onAddContact = { did += "add" }, onRemoveContact = { did += it.id }))
+            }
+        }
+        compose.onNodeWithText("Add a contact").performScrollTo().performClick()
+        compose.onNodeWithText("Allow phone calls").performClick()
+        compose.onAllNodesWithText("Remove")[0].performClick()
+        assertEquals(listOf("add", "allow", "p1"), did)
+        compose.onRoot().captureRoboImage("build/screenshots/phone-calls.png")
+    }
+
+    @Test fun namingAPickedContact() {
+        var saved: String? = null
+        compose.setContent {
+            TelerouterTheme {
+                PhoneScreen(PhoneState(base, device = "Zfold7", callsAllowed = true, callEdit = dad), PhoneActions(onSaveContact = { saved = it.name }))
+            }
+        }
+        compose.onNodeWithText("Save").performScrollTo()
+        compose.onRoot().captureRoboImage("build/screenshots/phone-calls-name.png")
+        compose.onNodeWithText("Save").performClick()
+        assertEquals("Dad", saved)
     }
 
     @Test fun dashboardDown() = shot("dashboard-error") {

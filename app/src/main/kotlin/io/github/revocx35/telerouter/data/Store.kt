@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
+import io.github.revocx35.telerouter.core.CallContact
 import io.github.revocx35.telerouter.core.ServerConfig
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -99,7 +100,7 @@ class Store(context: Context, private val sealer: Sealer = KeystoreSealer()) {
     /** Sign out: the device is gone; [everything] also forgets the address. */
     fun forget(everything: Boolean = false) {
         dropDevice()
-        if (everything) prefs.edit { remove("base") }
+        if (everything) prefs.edit { remove("base"); remove("call_contacts") }
         wakeWord = false
     }
 
@@ -111,6 +112,11 @@ class Store(context: Context, private val sealer: Sealer = KeystoreSealer()) {
     var watchName: String?
         get() = prefs.getString("watch_name", null)
         set(v) = prefs.edit { if (v == null) remove("watch_name") else putString("watch_name", v) }
+
+    /** Who Jarvis may call from this phone's SIM. */
+    var callContacts: List<CallContact>
+        get() = CallContact.fromJson(prefs.getString("call_contacts", null) ?: "[]")
+        set(v) = prefs.edit { putString("call_contacts", CallContact.toJson(v.take(CallContact.MAX))) }
 
     var wakeWord: Boolean
         get() = prefs.getBoolean("wake_word", false)

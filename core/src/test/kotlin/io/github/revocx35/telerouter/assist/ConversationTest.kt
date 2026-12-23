@@ -1,5 +1,6 @@
 package io.github.revocx35.telerouter.assist
 
+import io.github.revocx35.telerouter.core.CallContact
 import io.github.revocx35.telerouter.core.Connection
 import io.github.revocx35.telerouter.core.Protocol
 import io.github.revocx35.telerouter.core.Protocol.Event
@@ -34,6 +35,8 @@ class ConversationTest {
             sent += Protocol.approvalAnswer(id, token, yes)
             return true
         }
+        override fun phoneContacts(contacts: List<CallContact>): Boolean { sent += "contacts:" + contacts.joinToString { it.id }; return true }
+        override fun callResult(id: String, error: String?): Boolean { sent += "call:$id:$error"; return true }
         override fun wake(): Boolean { sent += "wake"; return true }
         override fun sendAudio(pcm: ByteArray): Boolean { sent += pcm.size; return true }
         override fun close() { closed = true }
@@ -99,7 +102,58 @@ class ConversationTest {
         transportFactory = { l -> FakeTransport(l, fail, { scope.runCurrent() }, features).also { transport = it } },
         mic = mic, out = out, scope = scope, io = dispatcher, now = { scope.testScheduler.currentTime }, onEnded = { ended++ },
         recognizer = if (onPhone) rec else null, voice = if (onPhone && speaks) voice else null,
+        dialer = dialer,
     )
+
+    private class FakeDialer(val error: String?) : Dialer {
+        val called = mutableListOf<String>()
+        override val contacts = listOf(CallContact("p1", "Dad", "mobile", "+15550100"))
+        override fun call(contact: CallContact): String? { called += contact.number; return error }
+    }
+    private var dialer: FakeDialer? = null
+
+    private fun askedToCall(error: String? = null): Conversation {
+        dialer = FakeDialer(error)
+        val c = conversation(onPhone = true, features = setOf("utterance", "phone_calls"))
+        c.start()
+        scope.runCurrent()
+        rec.listener!!.result("call dad")
+        scope.runCurrent()
+        transport!!.server(State.THINKING)
+        return c
+    }
+
+    @Test fun phoneContactsGoOutBeforeTheWordsAndOnlyToATelerouterThatKnowsThem() {
+        askedToCall()
+        assertEquals(listOf<Any>("contacts:p1", "say:call dad"), transport!!.sent)
+        conversation(onPhone = true).start()                       // an older telerouter
+        scope.runCurrent()
+        assertFalse(transport!!.sent.any { it.toString().startsWith("contacts") })
+    }
+
+    @Test fun placingACallAnswersThenEndsTheConversation() {
+        val c = askedToCall()
+        transport!!.event(Event.PlaceCall("r1", "p1"))
+        assertEquals(listOf("+15550100"), dialer!!.called)
+        assertEquals("call:r1:null", transport!!.sent.last())
+        assertFalse(transport!!.sent.contains("cancel"))
+        assertTrue(transport!!.closed)
+        assertEquals(null, mic.sink)
+        assertEquals(Phase.ENDED, c.state.value.phase)
+        transport!!.event(Event.PlaceCall("r2", "p1"))              // too late: nothing is dialled without a conversation
+        assertEquals(1, dialer!!.called.size)
+    }
+
+    @Test fun aCallThatFailsOrIsForSomeoneElseKeepsTheConversation() {
+        val c = askedToCall(error = "not allowed")
+        transport!!.event(Event.PlaceCall("r1", "stranger"))
+        assertTrue(dialer!!.called.isEmpty())
+        assertTrue(transport!!.sent.last().toString().startsWith("call:r1:that contact"))
+        transport!!.event(Event.PlaceCall("r2", "p1"))
+        assertEquals("call:r2:not allowed", transport!!.sent.last())
+        assertEquals(Phase.THINKING, c.state.value.phase)
+        assertFalse(transport!!.closed)
+    }
 
     @Test fun audioSaidWhileConnectingIsSentRightAfterTalk() {
         val c = conversation()

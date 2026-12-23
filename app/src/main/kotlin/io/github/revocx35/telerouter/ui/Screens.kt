@@ -27,6 +27,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -35,6 +39,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.revocx35.telerouter.BuildConfig
 import io.github.revocx35.telerouter.R
+import io.github.revocx35.telerouter.core.CallContact
 
 // ------------------------------------------------------------------------------------------------ first start
 data class ConnectState(val address: String = "", val busy: Boolean = false, val error: String? = null)
@@ -88,6 +93,12 @@ data class PhoneState(
     val watchAdded: String? = null,
     val watchBusy: Boolean = false,
     val watchMessage: String? = null,
+    /** Who Jarvis may call from this phone's SIM. */
+    val callContacts: List<CallContact> = emptyList(),
+    val callsAllowed: Boolean = false,
+    /** Being named (just picked, or tapped in the list). */
+    val callEdit: CallContact? = null,
+    val callMessage: String? = null,
 )
 
 class PhoneActions(
@@ -96,6 +107,9 @@ class PhoneActions(
     val onDeviceSpeech: (Boolean) -> Unit = {},
     val onScreen: (Boolean) -> Unit = {}, val onSignOut: () -> Unit = {}, val onConfirmSignOut: (Boolean) -> Unit = {},
     val onChangeServer: () -> Unit = {},
+    val onAllowCalls: () -> Unit = {}, val onAddContact: () -> Unit = {},
+    val onEditContact: (CallContact?) -> Unit = {}, val onSaveContact: (CallContact) -> Unit = {},
+    val onRemoveContact: (CallContact) -> Unit = {},
     val onWatchSetUp: () -> Unit = {}, val onWatchRemove: () -> Unit = {},
 )
 
@@ -115,6 +129,7 @@ fun PhoneScreen(s: PhoneState, a: PhoneActions) {
                 AssistantCard(s, a)
                 WakeCard(s, a)
                 AnswersCard(s, a)
+                CallsCard(s, a)
                 WatchCard(s, a)
                 AccountCard(s, a)
             }
@@ -196,6 +211,37 @@ private fun AnswersCard(s: PhoneState, a: PhoneActions) = Section("Speech") {
         (if (s.deviceSpeech && s.deviceSpeechAvailable) " in the phone's voice" else " in telerouter's voice") +
         ", at the media volume. Off: answers only appear as text.",
         s.spokenAnswers, a.onSpoken)
+}
+
+@Composable
+private fun CallsCard(s: PhoneState, a: PhoneActions) = Section("Phone calls") {
+    Hint("“Hey Jarvis, call dad” makes a normal call from this phone's SIM. Jarvis sees only the people you add here, only by " +
+        "name (numbers stay on the phone), and only while you talk to it from this phone. It asks for your yes before it calls.")
+    if (!s.callsAllowed) OutlinedButton(onClick = a.onAllowCalls) { Text("Allow phone calls") }
+    for (c in s.callContacts) Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(c.name)
+            Hint(listOf(c.numberType, c.number).filter { it.isNotEmpty() }.joinToString(" · "))
+        }
+        TextButton(onClick = { a.onEditContact(c) }) { Text("Rename") }
+        TextButton(onClick = { a.onRemoveContact(c) }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+    }
+    s.callMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+    if (s.callEdit != null) NameForm(s.callEdit, a)
+    else if (s.callContacts.size < CallContact.MAX) Button(onClick = a.onAddContact) { Text("Add a contact") }
+}
+
+/** What you call this person when you talk to Jarvis ("dad"), which is often not the name in the address book. */
+@Composable
+private fun NameForm(c: CallContact, a: PhoneActions) {
+    var name by rememberSaveable(c.id) { mutableStateOf(c.name) }
+    Hint("What do you call them when you talk to Jarvis, e.g. “dad”?")
+    OutlinedTextField(name, { name = it.take(CallContact.MAX_NAME) }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(listOf(c.numberType, c.number).filter { it.isNotEmpty() }.joinToString(" · ")) })
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = { a.onSaveContact(c.copy(name = name)) }, enabled = CallContact.cleanName(name).isNotEmpty()) { Text("Save") }
+        TextButton(onClick = { a.onEditContact(null) }) { Text("Cancel") }
+    }
 }
 
 @Composable

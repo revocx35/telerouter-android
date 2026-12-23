@@ -172,8 +172,24 @@ id and lifetime in seconds. Missing kind means a call. The phone also accepts ag
 stay in memory outside UI state. Prompt identity and elapsed time guard against replacement and stale taps.
 The secure sheet hides activity and approval details behind keyguard and checks lock state again at the tap.
 
+### Calls from the phone's SIM (phone 0.6.0, telerouter 0.42)
+
+```
+"This phone → Phone calls": Android's contact picker (ACTION_PICK, one number, no contacts permission) ─▶ name it ─▶ Store.callContacts
+config.features has "phone_calls" ─▶ phone_contacts [{id, name, number_type}] ─▶ telerouter (names only, kept in memory there)
+agent's call_from_phone + the owner's yes ─▶ place_call {id, contact} ─▶ Conversation.placeCall ─▶ PhoneCalls (Dialer)
+   ─▶ TelecomManager.placeCall (Android's phone app, works over the lock screen) ─▶ call_result {id, ok, error} ─▶ the sheet closes
+```
+
+The list is sent on every connection, before the first words, and only when telerouter offers the feature: older ones
+close the connection on a text frame that long. Once the phone dials, the conversation ends without a `cancel`, so the
+microphone is free for the call and the agent's turn finishes silently. The watch does not have this.
+
 ## Security
 
+- **Phone calls**: telerouter sends a contact id, never a number. The phone dials only numbers from its own list, only
+  plain numbers (no `*`/`#` network codes), only during an open conversation, and one per conversation. Numbers never leave the phone;
+  the list is app-private, not backed up, and dropped when the app changes to another telerouter address.
 - One address with a publicly trusted certificate: system CAs only (`network_security_config`: no user CAs, no
   cleartext; debug builds alone also trust user CAs, for emulator tests). Hostname checks stay on.
 - The sign-in happens on the proxy's and telerouter's own pages in the WebView; the app never sees passwords.

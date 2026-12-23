@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- "call dad" from the phone's own SIM, only to people picked in "This phone" (contacts are read one by one through
+         Android's picker, so there is no contacts permission); devices without a phone can still install the app -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- "Hey Jarvis" turns the screen on (setting "Turn the screen on") -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 

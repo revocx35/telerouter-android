@@ -1,5 +1,6 @@
 package io.github.revocx35.telerouter.assist
 
+import io.github.revocx35.telerouter.core.CallContact
 import io.github.revocx35.telerouter.core.Connection
 import io.github.revocx35.telerouter.core.Protocol
 import io.github.revocx35.telerouter.core.Protocol.State
@@ -20,6 +21,8 @@ interface Transport {
     fun cancel(): Boolean
     fun utterance(text: String): Boolean
     fun answer(id: String, token: String, yes: Boolean): Boolean = false
+    fun phoneContacts(contacts: List<CallContact>): Boolean = false
+    fun callResult(id: String, error: String?): Boolean = false
     /** The phone started listening itself on the open connection (telerouter 0.16.1+; older ones ignore it). */
     fun wake(): Boolean
     fun sendAudio(pcm: ByteArray): Boolean
@@ -67,6 +70,13 @@ interface Voice {
     fun speak(text: String, done: () -> Unit)
     fun stop()
     fun release()
+}
+
+/** Calls from the phone's own SIM (the phone app; null elsewhere). */
+interface Dialer {
+    val contacts: List<CallContact>
+    /** Dial one of [contacts]; null = dialling, else why not (Jarvis says it). */
+    fun call(contact: CallContact): String?
 }
 
 data class Message(val fromUser: Boolean, val text: String)
@@ -121,6 +131,7 @@ class Conversation(
     private val language: () -> String = { "" },
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val onLanguage: (String) -> Unit = {},
+    private val dialer: Dialer? = null,
 ) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
@@ -508,8 +519,11 @@ class Conversation(
                 is Protocol.Event.Config -> ifOpen {
                     serverTakesText = Protocol.FEATURE_UTTERANCE in event.features
                     onLanguage(event.language)
+                    // before the words that may ask for one of them
+                    if (dialer != null && Protocol.FEATURE_PHONE_CALLS in event.features) transport?.phoneContacts(dialer.contacts)
                     flushPending()
                 }
+                is Protocol.Event.PlaceCall -> ifOpen { placeCall(event) }
                 Protocol.Event.Flush -> if (serverAudio) out.flush()
                 is Protocol.Event.StandDown -> ifOpen { standDown() }
                 else -> {}
@@ -537,6 +551,21 @@ class Conversation(
         endOfSpeech?.cancel()
         heardHere = null
         end()
+    }
+
+    /** telerouter asks for a call from this phone (the owner said yes to Jarvis). Only someone from the phone's own list
+     *  can be called. Once it dials, the conversation is over: the call needs the microphone and the speaker. */
+    private fun placeCall(e: Protocol.Event.PlaceCall) {
+        val t = transport ?: return
+        val contact = dialer?.contacts?.firstOrNull { it.id == e.contact }
+        val error = if (dialer == null || contact == null) "that contact isn't in this phone's list" else {
+            mic.detach()
+            out.flush()
+            stopReading()
+            dialer.call(contact)
+        }
+        t.callResult(e.id, error)
+        if (error == null) end()
     }
 
     private fun onTranscript(t: Protocol.Event.Transcript) {

@@ -64,6 +64,10 @@ has the phone's package name, so it must never be in a phone release. Install it
   debug build, `adb root`, `am start-foreground-service -n <pkg>.debug/io.github.revocx35.telerouter.wear.WakeService
   -a io.github.revocx35.telerouter.wear.TEST_WAKE` (fires after 15 s, when adb's own launch right has expired).
   It says `platform: "wearos"` in `hello` and enrollment, so telerouter ranks it as a speaker, not a phone.
+- **SIM calls** (0.6): `Dialer`/`placeCall` in `Conversation` (JVM-tested), `PhoneCalls` dials, `CallContact` cleans names and
+  numbers. Never dial a number the server sent, never send numbers to it, and don't add `READ_CONTACTS`: the picker
+  gives the one number the owner taps. New message types go only to a telerouter that lists the feature in `config.features`.
+  `PhoneCallsDeviceTest` really dials: emulator only (simulated modem), never run it on a phone.
 - Network calls never on the main thread (`DeviceLink.ensure` runs on IO): StrictMode crashes the app.
 - Update README, ARCHITECTURE.md and this file with every feature. Commits end with the `Co-Authored-By`
   trailer. Run gitleaks before pushing (no LAN addresses, home paths or keys in the repo).
